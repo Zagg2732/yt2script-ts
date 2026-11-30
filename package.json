@@ -1,0 +1,28 @@
+{
+  "name": "yt2script",
+  "version": "0.1.0",
+  "description": "YouTube 영상 링크를 대본과 요약으로 만드는 CLI",
+  "license": "MIT",
+  "author": "zagg2732",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "bin": {
+    "yt2script": "dist/cli/bin.js"
+  },
+  "exports": {
+    ".": "./dist/lib/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
