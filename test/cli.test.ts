@@ -1,0 +1,136 @@
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { runCli, type CliEnvironment } from '../src/cli/run.js';
+import { ProcessingError, WHISPER_MODELS } from '../src/lib/index.js';
+
+const LINK = 'https://youtu.be/jNQXAC9IVRw?si=abc';
+
+let root: string;
+let printed: string[];
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'yt2script-cli-'));
+  printed = [];
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+function environment(overrides: Partial<CliEnvironment> = {}): CliEnvironment {
+  return {
+    interactive: false,
+    ask: async () => {
+      throw new Error('묻지 않아야 합니다');
+    },
+    print: (line) => printed.push(line),
+    printError: (line) => printed.push(line),
+    dependencies: {
+      fetchVideoInfo: async () => ({ title: '제목', liveStatus: 'not_live' }),
+      now: () => new Date(2026, 10, 30, 12, 0, 0),
+    },
+    defaultOutputDir: join(root, 'output'),
+    logsDir: join(root, 'logs'),
+    ...overrides,
+  };
+}
+
+function answering(...answers: (string | undefined)[]): CliEnvironment {
+  return environment({ interactive: true, ask: async () => answers.shift() });
+}
+
+const output = () => printed.join('\n');
+const log = (file: string) => readFile(join(root, 'logs', file), 'utf8');
+const folder = (dir: string) => join(root, dir, '20261130', 'jNQXAC9IVRw_제목');
+
+describe('yt2script run', () => {
+  it('링크와 모델을 주면 묻지 않고 저장하고 일반 로그를 남긴다', async () => {
+    const code = await runCli(['run', LINK, '--whisper-model', 'small'], environment({ interactive: true }));
+
+    expect(code).toBe(0);
+    expect(await readdir(folder('output'))).toEqual(['result-small.json']);
+    expect(await log('app.log')).toContain('run-succeeded');
+    await expect(log('error.log')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('--output으로 저장 위치를 바꾼다', async () => {
+    await runCli(['run', LINK, '-w', 'tiny', '-o', join(root, 'elsewhere')], environment());
+
+    expect(await readdir(folder('elsewhere'))).toEqual(['result-tiny.json']);
+  });
+
+  it('빠진 값을 묻고, 잘못 답하면 다시 묻고, 바로 실행하는 명령을 알려준다', async () => {
+    const code = await runCli(['run'], answering('아무거나', LINK, 'huge', '3', ''));
+
+    expect(code).toBe(0);
+    expect(await readdir(folder('output'))).toEqual(['result-small.json']);
+    for (const model of WHISPER_MODELS) {
+      expect(output()).toContain(model.name);
+    }
+    expect(output()).toContain('링크가 아닙니다');
+    expect(output()).toContain('지원하지 않는 Whisper 모델입니다: huge');
+    expect(printed).toContain(
+      '  yt2script run "https://www.youtube.com/watch?v=jNQXAC9IVRw" --whisper-model small\n',
+    );
+  });
+
+  it('직접 입력한 저장 폴더는 알려주는 명령에도 담는다', async () => {
+    const chosen = join(root, '내 폴더');
+
+    await runCli(['run', LINK], answering('base', `"${chosen}"`));
+
+    expect(await readdir(folder('내 폴더'))).toEqual(['result-base.json']);
+    expect(output()).toContain(`--whisper-model base --output "${chosen}"`);
+  });
+
+  it('입력 도중 취소하면 종료 코드 1이다', async () => {
+    expect(await runCli(['run'], answering(undefined))).toBe(1);
+    expect(output()).toContain('취소');
+  });
+
+  it('터미널이 아니면 묻지 않고 실패한다', async () => {
+    expect(await runCli(['run', LINK], environment())).toBe(1);
+    expect(output()).toContain('모두 지정해 주세요');
+  });
+
+  it.each([
+    [['run', LINK, '-w', 'huge'], '지원하지 않는 Whisper 모델'],
+    [['run', 'https://music.youtube.com/watch?v=jNQXAC9IVRw', '-w', 'small'], 'YouTube Music'],
+    [['run', LINK, '--nope'], '옵션이 잘못'],
+    [['go'], '명령이 잘못'],
+  ])('%j 는 실패하고 에러 로그를 남긴다', async (argv, message) => {
+    expect(await runCli(argv, environment())).toBe(1);
+    expect(output()).toContain(message);
+    expect(await log('error.log')).toContain('"kind":"invalid-input"');
+  });
+
+  it('에러 로그는 도구의 원본 메시지를 담고 쌓인다', async () => {
+    const failing = environment({
+      dependencies: {
+        fetchVideoInfo: async () => {
+          throw new ProcessingError('video-unavailable', '볼 수 없는 영상입니다.', { cause: 'ERROR: gone' });
+        },
+        now: () => new Date(),
+      },
+    });
+
+    await runCli(['run', LINK, '-w', 'small'], failing);
+    await runCli(['run', LINK, '-w', 'small'], failing);
+
+    const entries = (await log('error.log')).trim().split('\n').map((line) => JSON.parse(line));
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({
+      kind: 'video-unavailable',
+      link: LINK,
+      whisperModel: 'small',
+      detail: 'ERROR: gone',
+    });
+  });
+
+  it('--help는 사용법을 보여주고 성공한다', async () => {
+    expect(await runCli(['--help'], environment())).toBe(0);
+    expect(output()).toContain('yt2script run');
+  });
+});
