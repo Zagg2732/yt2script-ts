@@ -31,7 +31,7 @@ interface Arguments {
   output?: string | undefined;
 }
 
-class Cancelled extends Error {}
+class Cancelled extends Error { }
 
 const MODEL_NAMES = WHISPER_MODELS.map((model) => model.name).join(', ');
 
@@ -174,7 +174,7 @@ async function askUntilValid<T>(
   question: string,
   read: (answer: string) => T,
 ): Promise<T> {
-  for (;;) {
+  for (; ;) {
     const answer = await askOnce(environment, question);
     try {
       return read(answer);
@@ -195,7 +195,6 @@ async function askOnce(environment: CliEnvironment, question: string): Promise<s
   return answer.trim();
 }
 
-/** 끌어다 놓거나 복사한 경로에 붙는 따옴표를 벗긴다. */
 function unquote(text: string): string {
   return text.replace(/^(["'])(.*)\1$/, '$2');
 }
@@ -206,7 +205,6 @@ function directCommand(request: ProcessRequest, defaultOutputDir: string): strin
   if (request.outputDir === defaultOutputDir) {
     return command;
   }
-  // PowerShell과 POSIX 셸은 큰따옴표 안의 $와 백틱을 해석한다.
   const quote = /[$`]/.test(request.outputDir) ? "'" : '"';
   return `${command} --output ${quote}${request.outputDir}${quote}`;
 }
