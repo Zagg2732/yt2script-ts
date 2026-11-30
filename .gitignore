@@ -1,0 +1,16 @@
+# 실행 결과와 빌드 산출물
+output/
+logs/
+node_modules/
+dist/
+
+# 개인 자료와 개발 환경
+personal/
+.scratch/
+.agents/
+.claude/
+skills-lock.json
+AGENTS.md
+CLAUDE.md
+CONTEXT.md
+docs/agents/
