@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import { createInterface, type Interface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { createYtDlpVideoInfoFetcher } from '../lib/index.js';
