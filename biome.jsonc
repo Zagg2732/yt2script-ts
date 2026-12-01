@@ -1,0 +1,80 @@
+{
+  // VS Code에서 자동완성(Ctrl+Space)과 오타 검사를 제공하는 로컬 스키마
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+
+  // ── 1. Git 연동 ─────────────────────────────────────────
+  "vcs": {
+    "enabled": true,            // true | false (Git 연동 켜기/끄기)
+    "clientKind": "git",        // "git"
+    "useIgnoreFile": true       // true | false (.gitignore에 적힌 파일 자동 제외)
+  },
+
+  // ── 2. 검사 대상 파일 범위 ──────────────────────────────
+  "files": {
+    "includes": ["**", "!test/fixtures"], // 포함할 패턴 (** = 전체, ! = 제외)
+    "ignoreUnknown": false,     // true | false (Biome이 모르는 확장자 무시 여부)
+    "maxSize": 1048576          // 검사할 단일 파일 최대 크기 (바이트, 기본 1MB)
+  },
+
+  // ── 3. 공통 코드 포맷터 (전체 파일 기본값) ──────────────
+  "formatter": {
+    "enabled": true,            // true | false (포맷터 전체 켜기/끄기)
+    "formatWithErrors": false,  // true | false (문법 에러가 있는 파일도 강제 포맷할지)
+    "indentStyle": "space",     // "space" | "tab" (들여쓰기 방식, 기본값: "tab")
+    "indentWidth": 2,           // 숫자 (들여쓰기 칸 수, 보통 2 또는 4)
+    "lineWidth": 100,           // 숫자 (한 줄 최대 글자 수, 기본값: 80)
+    "lineEnding": "lf",         // "lf" | "crlf" | "cr" (줄바꿈 문자 통일)
+    "bracketSpacing": true,     // true | false (객체 중괄호 공백: { a: 1 } vs {a: 1})
+    "bracketSameLine": false,   // true | false (HTML/JSX 닫는 >를 마지막 줄에 붙일지)
+    "attributePosition": "auto" // "auto" | "multiline" (HTML/JSX 속성 줄바꿈 방식)
+  },
+
+  // ── 4. JavaScript / TypeScript 전용 포맷터 ──────────────
+  "javascript": {
+    "formatter": {
+      "enabled": true,              // true | false (JS/TS 포맷팅 켜기/끄기)
+      "quoteStyle": "single",       // "single" | "double" (문자열 따옴표, 기본값: "double")
+      "jsxQuoteStyle": "double",    // "double" | "single" (JSX 속성 따옴표)
+      "quoteProperties": "asNeeded",// "asNeeded" | "preserve" (객체 키 따옴표 자동 제거 여부)
+      "trailingCommas": "all",      // "all" | "es5" | "none" (마지막 항목 뒤 쉼표)
+      "semicolons": "asNeeded",       // "always" | "asNeeded" (문장 끝 세미콜론)
+      "arrowParentheses": "always", // "always" | "asNeeded" (화살표 함수 1개 인자 괄호: (x) => vs x =>)
+      "bracketSpacing": true,       // true | false (객체 중괄호 안쪽 공백)
+      "bracketSameLine": false      // true | false (JSX 닫는 > 위치)
+    }
+  },
+
+  // ── 5. JSON / JSONC 전용 포맷터 ─────────────────────────
+  "json": {
+    "formatter": {
+      "enabled": true,          // true | false (JSON 파일 포맷팅 켜기/끄기)
+      "trailingCommas": "none"  // "none" | "all" (JSON 파일 끝 쉼표 허용 여부)
+    }
+  },
+
+// ── 6. 린터 (코드 품질·버그 검사) ───────────────────────
+  "linter": {
+    "enabled": true,            // true | false (린터 전체 켜기/끄기)
+    "rules": {
+      "preset": "recommended"   // Biome 권장 린트 규칙 프리셋 활성화
+
+      // 특정 규칙만 개별 조절하고 싶을 때 아래처럼 카테고리별로 추가 ("off" | "warn" | "error")
+      // "style": {
+      //   "useConst": "error"
+      // },
+      // "suspicious": {
+      //   "noExplicitAny": "warn"
+      // }
+    }
+  },
+
+  // ── 7. 코드 자동 정리 (Assist) ──────────────────────────
+  "assist": {
+    "enabled": true,            // true | false (코드 정리 기능 켜기/끄기)
+    "actions": {
+      "source": {
+        "organizeImports": "on" // "on" | "off" (파일 상단 import 자동 정렬)
+      }
+    }
+  }
+}
