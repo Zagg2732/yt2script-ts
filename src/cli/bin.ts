@@ -45,6 +45,7 @@ process.exitCode = await runCli(process.argv.slice(2), {
   },
   defaultOutputDir: projectPath('output'),
   logsDir: projectPath('logs'),
+  platform: process.platform,
 })
 
 readline?.close()

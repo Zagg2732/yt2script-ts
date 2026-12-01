@@ -43,6 +43,7 @@ function environment(overrides: Partial<CliEnvironment> = {}): CliEnvironment {
     },
     defaultOutputDir: join(root, 'output'),
     logsDir: join(root, 'logs'),
+    platform: 'linux',
     ...overrides,
   }
 }
@@ -126,6 +127,35 @@ describe('yt2script run', () => {
     expect(code).toBe(0)
     expect(languages).toEqual([expected])
   })
+
+  it.each([
+    ['win32', 'large-v3', 'curl.exe', '약 3.1GB'],
+    ['darwin', 'tiny', 'curl', '약 78MB'],
+    ['linux', 'small', 'curl', '약 488MB'],
+  ] as const)(
+    '%s에서 %s 모델이 없으면 받는 명령을 알려준다',
+    async (platform, name, curl, size) => {
+      const path = join(root, '모델 폴더', `ggml-${name}.bin`)
+      const url = `https://example.test/ggml-${name}.bin`
+      const base = environment({ platform })
+      const code = await runCli(['run', LINK, '-w', name], {
+        ...base,
+        dependencies: {
+          ...base.dependencies,
+          checkModel: async () => {
+            throw new ProcessingError('tool-missing', `Whisper 모델 파일이 없습니다: ${path}`, {
+              missingModel: { name, path, url },
+            })
+          },
+        },
+      })
+
+      expect(code).toBe(1)
+      expect(output()).toContain(`Whisper 모델 파일이 없습니다: ${name} (${size})`)
+      expect(output()).toContain(`\n  ${curl} -fL -o "${path}" "${url}"`)
+      expect(await log('error.log')).toContain('"kind":"tool-missing"')
+    },
+  )
 
   it('입력 도중 취소하면 종료 코드 1이다', async () => {
     expect(await runCli(['run'], answering(undefined))).toBe(1)

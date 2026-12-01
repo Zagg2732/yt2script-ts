@@ -1,3 +1,5 @@
+import type { WhisperModelName } from './models.js'
+
 export type FailureKind =
   | 'invalid-input'
   | 'video-unavailable'
@@ -33,7 +35,15 @@ export interface ExternalFailure {
   stderr: string
 }
 
+/** 받아야 하는 모델 파일. 호출하는 쪽이 설치 방법을 안내하거나 내려받는 데 쓴다. */
+export interface MissingModel {
+  name: WhisperModelName
+  path: string
+  url: string
+}
+
 export interface ProcessingErrorOptions extends ErrorOptions {
+  missingModel?: MissingModel | undefined
   external?: ExternalFailure | undefined
   reason?: UnavailableReason | undefined
 }
@@ -43,6 +53,7 @@ export class ProcessingError extends Error {
   readonly kind: FailureKind
   readonly external: ExternalFailure | undefined
   readonly reason: UnavailableReason | undefined
+  readonly missingModel: MissingModel | undefined
   /** processVideo가 채운다. */
   stage: Stage | undefined
 
@@ -51,5 +62,6 @@ export class ProcessingError extends Error {
     this.kind = kind
     this.external = options?.external
     this.reason = options?.reason
+    this.missingModel = options?.missingModel
   }
 }

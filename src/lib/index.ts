@@ -1,6 +1,7 @@
 export {
   type ExternalFailure,
   type FailureKind,
+  type MissingModel,
   ProcessingError,
   type Stage,
   type UnavailableReason,

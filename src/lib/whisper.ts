@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { access, readFile, rm } from 'node:fs/promises'
+import { access, mkdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { type ExternalFailure, ProcessingError } from './errors.js'
 import type { WhisperModelName } from './models.js'
 import type { CheckModel, Transcribe, Transcript } from './process-video.js'
 import { type RunCommand, runCommand, toExternalFailure } from './run-command.js'
+
+const MODEL_BASE_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main'
 
 export function createWhisperModelCheck(modelsDir: string): CheckModel {
   return async (model) => {
@@ -12,8 +14,11 @@ export function createWhisperModelCheck(modelsDir: string): CheckModel {
     try {
       await access(path)
     } catch (error) {
+      // 안내한 명령이 바로 저장할 수 있게 폴더를 만든다. Windows의 curl은 한글 경로의 폴더를 만들지 못한다.
+      await mkdir(modelsDir, { recursive: true })
       throw new ProcessingError('tool-missing', `Whisper 모델 파일이 없습니다: ${path}`, {
         cause: error,
+        missingModel: { name: model, path, url: `${MODEL_BASE_URL}/${modelFileName(model)}` },
       })
     }
   }

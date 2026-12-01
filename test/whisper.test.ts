@@ -125,6 +125,20 @@ describe('whisper.cpp 전사', () => {
     await expect(checkModel('tiny')).rejects.toMatchObject({ kind: 'tool-missing' })
   })
 
+  it('모델이 없으면 받을 위치와 주소를 알리고 models 폴더를 만든다', async () => {
+    const missingDir = join(modelsDir, '새 저장소', 'models')
+
+    await expect(createWhisperModelCheck(missingDir)('large-v3-turbo')).rejects.toMatchObject({
+      missingModel: {
+        name: 'large-v3-turbo',
+        path: join(missingDir, 'ggml-large-v3-turbo.bin'),
+        url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin',
+      },
+    })
+
+    expect(await readdir(missingDir)).toEqual([])
+  })
+
   it('whisper-cli가 없으면 도구 없음이다', async () => {
     const transcribe = createWhisperTranscriber(
       modelsDir,

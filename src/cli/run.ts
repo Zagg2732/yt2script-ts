@@ -14,6 +14,8 @@ import {
 } from '../lib/index.js'
 import { toErrorEntry } from './error-entry.js'
 import { type LogFile, writeLog } from './logger.js'
+import { missingModelGuide } from './model-guide.js'
+import { quotePath } from './quote.js'
 
 export interface CliEnvironment {
   interactive: boolean
@@ -24,6 +26,7 @@ export interface CliEnvironment {
   dependencies: Dependencies
   defaultOutputDir: string
   logsDir: string
+  platform: NodeJS.Platform
 }
 
 interface Arguments {
@@ -100,7 +103,8 @@ export async function runCli(argv: string[], environment: CliEnvironment): Promi
       return 1
     }
     const entry = toErrorEntry(error, attempted)
-    printError(entry.handled.message)
+    const missing = error instanceof ProcessingError ? error.missingModel : undefined
+    printError(missing ? missingModelGuide(missing, environment.platform) : entry.handled.message)
     printError(`에러 로그: ${join(logsDir, 'error.log')}`)
     await log('error.log', entry)
     return 1
@@ -274,6 +278,5 @@ function directCommand(request: ProcessRequest, defaultOutputDir: string): strin
   if (request.outputDir === defaultOutputDir) {
     return command
   }
-  const quote = /[$`]/.test(request.outputDir) ? "'" : '"'
-  return `${command} --output ${quote}${request.outputDir}${quote}`
+  return `${command} --output ${quotePath(request.outputDir)}`
 }
