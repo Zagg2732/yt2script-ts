@@ -42,9 +42,9 @@ export interface CliEnvironment {
 
 interface Arguments {
   help: boolean
-  command?: 'run' | 'summarize' | undefined
+  command?: 'run' | 'sum' | undefined
   link?: string | undefined
-  /** summarize의 영상 폴더 */
+  /** sum의 영상 폴더 */
   folder?: string | undefined
   whisperModel?: string | undefined
   output?: string | undefined
@@ -61,7 +61,7 @@ const USAGE = `사용법:
   yt2script run <영상링크> --whisper-model <이름> [--summary-model <이름> | --no-summary]
                 [--language <코드>] [--output <폴더>]
   yt2script run                     하나씩 물어봅니다
-  yt2script summarize <영상폴더> [--summary-model <이름>] [--whisper-model <이름>]
+  yt2script sum <영상폴더> [--summary-model <이름>] [--whisper-model <이름>]
                                     저장된 대본으로 요약만 다시 합니다
 
 옵션:
@@ -110,7 +110,7 @@ export async function runCli(argv: string[], environment: CliEnvironment): Promi
       now: dependencies.now,
     })
 
-    if (command === 'summarize') {
+    if (command === 'sum') {
       attempted = {
         folder: args.folder,
         whisperModel: args.whisperModel,
@@ -176,10 +176,7 @@ export async function runCli(argv: string[], environment: CliEnvironment): Promi
       printError('요약 없이 대본만 만들려면 --no-summary를 붙여 주세요.')
     }
     printError(`에러 로그: ${join(logsDir, 'error.log')}`)
-    await log(
-      'error.log',
-      command === 'summarize' ? { ...entry, event: 'summarize-failed' } : entry,
-    )
+    await log('error.log', command === 'sum' ? { ...entry, event: 'summarize-failed' } : entry)
     return 1
   }
 }
@@ -229,17 +226,17 @@ function readArguments(argv: string[]): Arguments {
       help: true,
     }
   }
-  if ((command !== 'run' && command !== 'summarize') || rest.length > 0) {
+  if ((command !== 'run' && command !== 'sum') || rest.length > 0) {
     throw new ProcessingError('invalid-input', `명령이 잘못되었습니다.\n${USAGE}`)
   }
-  if (command === 'summarize') {
+  if (command === 'sum') {
     const unused = (['no-summary', 'language', 'output'] as const).filter(
       (name) => values[name] !== undefined,
     )
     if (unused.length > 0) {
       throw new ProcessingError(
         'invalid-input',
-        `summarize에서는 쓸 수 없는 옵션입니다: ${unused.map((name) => `--${name}`).join(', ')}`,
+        `sum에서는 쓸 수 없는 옵션입니다: ${unused.map((name) => `--${name}`).join(', ')}`,
       )
     }
   }
@@ -329,11 +326,11 @@ async function completeSummarizeRequest(args: Arguments, environment: CliEnviron
   const whisperModel = await chooseTranscript(models, givenModel, environment)
   const summary = await plan.choose()
   if (!summary) {
-    throw new Error('summarize에는 요약 설정이 있어야 합니다')
+    throw new Error('sum에는 요약 설정이 있어야 합니다')
   }
   if (args.folder === undefined || plan.asks) {
     printCommand(
-      `yt2script summarize ${quotePath(saved.folder)} --whisper-model ${whisperModel} --summary-model ${summary.model}`,
+      `yt2script sum ${quotePath(saved.folder)} --whisper-model ${whisperModel} --summary-model ${summary.model}`,
       environment,
     )
   }

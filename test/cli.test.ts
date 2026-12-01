@@ -611,7 +611,7 @@ describe('진행 상황', () => {
   })
 })
 
-describe('yt2script summarize', () => {
+describe('yt2script sum', () => {
   const ANSWER = JSON.stringify({
     oneLine: '새 요약',
     keyPoints: ['핵심'],
@@ -666,7 +666,7 @@ describe('yt2script summarize', () => {
     const path = await savedFolder()
 
     const code = await runCli(
-      ['summarize', path, '--summary-model', 'gemma4:12b'],
+      ['sum', path, '--summary-model', 'gemma4:12b'],
       summarizing({ interactive: true }),
     )
 
@@ -684,7 +684,7 @@ describe('yt2script summarize', () => {
     const dropped = path.replaceAll(' ', ' ')
 
     const code = await runCli(
-      ['summarize'],
+      ['sum'],
       summarizing({
         ...asking([join(root, '없음'), dropped, '2']),
         platform: process.platform === 'win32' ? 'win32' : 'darwin',
@@ -694,7 +694,7 @@ describe('yt2script summarize', () => {
     expect(code).toBe(0)
     expect(output()).toContain('영상 폴더를 찾을 수 없습니다')
     expect(output()).toContain(
-      `  yt2script summarize "${path}" --whisper-model large-v3 --summary-model qwen3:8b\n`,
+      `  yt2script sum "${path}" --whisper-model large-v3 --summary-model qwen3:8b\n`,
     )
   })
 
@@ -704,7 +704,7 @@ describe('yt2script summarize', () => {
       ['large-v3', 'large'],
     ])
 
-    await runCli(['summarize', path, '--summary-model', 'gemma4:12b'], summarizing(asking(['2'])))
+    await runCli(['sum', path, '--summary-model', 'gemma4:12b'], summarizing(asking(['2'])))
 
     expect(await readdir(path)).toContain('result-large-gemma4_12b.json')
     expect(output()).toContain('1) tiny')
@@ -716,19 +716,17 @@ describe('yt2script summarize', () => {
       ['large-v3', 'large'],
     ])
 
-    expect(await runCli(['summarize', path, '--summary-model', 'g'], summarizing())).toBe(1)
+    expect(await runCli(['sum', path, '--summary-model', 'g'], summarizing())).toBe(1)
     expect(output()).toContain('--whisper-model')
     expect(output()).toContain('tiny, large-v3')
-    expect(
-      await runCli(['summarize', path, '-w', 'tiny', '--summary-model', 'g'], summarizing()),
-    ).toBe(0)
+    expect(await runCli(['sum', path, '-w', 'tiny', '--summary-model', 'g'], summarizing())).toBe(0)
     expect(await readdir(path)).toContain('result-tiny-g.json')
   })
 
   it('대본이 없는 폴더는 모델을 묻기 전에 실패한다', async () => {
     const questions: string[] = []
 
-    const code = await runCli(['summarize', root], summarizing(asking([], questions)))
+    const code = await runCli(['sum', root], summarizing(asking([], questions)))
 
     expect(code).toBe(1)
     expect(questions).toEqual([])
@@ -738,7 +736,7 @@ describe('yt2script summarize', () => {
   it('요약에 실패하면 종료 코드 1이고 에러 로그를 남긴다', async () => {
     const path = await savedFolder()
 
-    const code = await runCli(['summarize', path, '--summary-model', 'g'], environment())
+    const code = await runCli(['sum', path, '--summary-model', 'g'], environment())
 
     expect(code).toBe(1)
     expect(await log('error.log')).toContain('"event":"summarize-failed"')
@@ -746,10 +744,10 @@ describe('yt2script summarize', () => {
   })
 
   it.each([
-    [['summarize'], '영상 폴더를 지정해 주세요'],
-    [['summarize', 'x', '--no-summary'], '쓸 수 없는 옵션'],
-    [['summarize', 'x', '-l', 'ko'], '쓸 수 없는 옵션'],
-    [['summarize', 'x', '-o', 'y'], '쓸 수 없는 옵션'],
+    [['sum'], '영상 폴더를 지정해 주세요'],
+    [['sum', 'x', '--no-summary'], '쓸 수 없는 옵션'],
+    [['sum', 'x', '-l', 'ko'], '쓸 수 없는 옵션'],
+    [['sum', 'x', '-o', 'y'], '쓸 수 없는 옵션'],
   ])('%j 는 거절한다', async (argv, message) => {
     expect(await runCli(argv, summarizing())).toBe(1)
     expect(output()).toContain(message)
