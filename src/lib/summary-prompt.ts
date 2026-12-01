@@ -17,6 +17,7 @@ export function summaryPrompt(title: string, segments: TranscriptSegment[]): str
 
 2. 사실 기반 및 환각 금지
 - 요약 내용은 <video_title>과 <transcript>에 있는 것만 씁니다. 단, terms의 description은 용어의 일반적인 뜻을 짧게 설명할 수 있습니다.
+- 버전 번호와 제품명은 <transcript>나 <video_title>에 나온 그대로만 씁니다. 알고 있는 지식으로 버전을 붙이거나 정식 명칭으로 바꾸지 않습니다.
 - aiTech와 generalTech는 해당하는 이름이 없으면 []로 둡니다. 나머지 항목은 비우지 않습니다.
 
 3. 시각 표기
