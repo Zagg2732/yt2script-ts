@@ -12,6 +12,7 @@ import {
   WHISPER_MODELS,
   type WhisperModelName,
 } from '../lib/index.js'
+import { toErrorEntry } from './error-entry.js'
 import { type LogFile, writeLog } from './logger.js'
 
 export interface CliEnvironment {
@@ -98,17 +99,10 @@ export async function runCli(argv: string[], environment: CliEnvironment): Promi
       })
       return 1
     }
-    const known = error instanceof ProcessingError
-    const message = known ? error.message : '예상하지 못한 오류가 발생했습니다.'
-    printError(message)
+    const entry = toErrorEntry(error, attempted)
+    printError(entry.handled.message)
     printError(`에러 로그: ${join(logsDir, 'error.log')}`)
-    await log('error.log', {
-      event: 'run-failed',
-      ...attempted,
-      kind: known ? error.kind : 'unexpected',
-      message,
-      detail: describe(known ? error.cause : error),
-    })
+    await log('error.log', entry)
     return 1
   }
 }
@@ -282,11 +276,4 @@ function directCommand(request: ProcessRequest, defaultOutputDir: string): strin
   }
   const quote = /[$`]/.test(request.outputDir) ? "'" : '"'
   return `${command} --output ${quote}${request.outputDir}${quote}`
-}
-
-function describe(cause: unknown): string | undefined {
-  if (cause === undefined) {
-    return undefined
-  }
-  return cause instanceof Error ? (cause.stack ?? cause.message) : String(cause)
 }

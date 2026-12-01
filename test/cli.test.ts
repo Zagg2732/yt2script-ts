@@ -144,38 +144,75 @@ describe('yt2script run', () => {
   ])('%j 는 실패하고 에러 로그를 남긴다', async (argv, message) => {
     expect(await runCli(argv, environment())).toBe(1)
     expect(output()).toContain(message)
-    expect(await log('error.log')).toContain('"kind":"invalid-input"')
+    expect(await log('error.log')).toContain('"handled":{"kind":"invalid-input"')
   })
 
-  it('에러 로그는 도구의 원본 메시지를 담고 쌓인다', async () => {
-    const failing = environment({
+  const failingWith = (stage: 'fetchVideoInfo' | 'transcribe', error: Error): CliEnvironment => {
+    const base = environment()
+    return {
+      ...base,
       dependencies: {
-        downloadAudio,
-        convertToWav: async () => {},
-        transcribe: async () => ({ language: 'ko', segments: [] }),
-        fetchVideoInfo: async () => {
-          throw new ProcessingError('video-unavailable', '볼 수 없는 영상입니다.', {
-            cause: 'ERROR: gone',
-          })
+        ...base.dependencies,
+        [stage]: async () => {
+          throw error
         },
-        now: () => new Date(),
       },
-    })
+    }
+  }
 
-    await runCli(['run', LINK, '-w', 'small'], failing)
-    await runCli(['run', LINK, '-w', 'small'], failing)
-
-    const entries = (await log('error.log'))
+  const errorEntries = async () =>
+    (await log('error.log'))
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line))
+
+  it('에러 로그는 우리 판단과 외부 프로그램의 응답을 나눠 담고 쌓인다', async () => {
+    const external = { tool: 'yt-dlp' as const, args: ['--x'], exitCode: 1, stderr: 'ERROR: gone' }
+    const failing = failingWith(
+      'fetchVideoInfo',
+      new ProcessingError('video-unavailable', '볼 수 없는 영상입니다.', {
+        cause: external.stderr,
+        external,
+      }),
+    )
+
+    await runCli(['run', LINK, '-w', 'small'], failing)
+    await runCli(['run', LINK, '-w', 'small'], failing)
+
+    const entries = await errorEntries()
     expect(entries).toHaveLength(2)
-    expect(entries[0]).toMatchObject({
-      kind: 'video-unavailable',
-      link: LINK,
-      whisperModel: 'small',
-      detail: 'ERROR: gone',
+    expect(entries[0]).toEqual({
+      time: expect.any(String),
+      event: 'run-failed',
+      request: { link: LINK, whisperModel: 'small', outputDir: join(root, 'output') },
+      handled: {
+        kind: 'video-unavailable',
+        message: '볼 수 없는 영상입니다.',
+        stage: 'fetch-video-info',
+      },
+      external,
+      stack: expect.stringContaining('ProcessingError'),
     })
+  })
+
+  it('외부 프로그램과 무관한 실패는 external이 null이고 원인의 stack을 남긴다', async () => {
+    await runCli(['run', LINK, '-w', 'small'], failingWith('transcribe', new TypeError('bug here')))
+
+    const [entry] = await errorEntries()
+    expect(entry.handled).toMatchObject({ kind: 'unexpected', stage: 'transcribe' })
+    expect(entry.external).toBeNull()
+    expect(entry.stack).toContain('TypeError: bug here')
+  })
+
+  it('우리가 붙인 설명은 handled.detail에 남긴다', async () => {
+    const error = new ProcessingError('transcription-failed', '전사에 실패했습니다.', {
+      cause: '출력의 구간 형식이 다릅니다.',
+    })
+
+    await runCli(['run', LINK, '-w', 'small'], failingWith('transcribe', error))
+
+    const [entry] = await errorEntries()
+    expect(entry.handled.detail).toBe('출력의 구간 형식이 다릅니다.')
   })
 
   it('--help는 사용법을 보여주고 성공한다', async () => {
