@@ -74,7 +74,7 @@ describe('yt2script run', () => {
   })
 
   it('빠진 값을 묻고, 잘못 답하면 다시 묻고, 바로 실행하는 명령을 알려준다', async () => {
-    const code = await runCli(['run'], answering('아무거나', LINK, 'huge', '3', ''))
+    const code = await runCli(['run'], answering('아무거나', LINK, 'huge', '3', '', ''))
 
     expect(code).toBe(0)
     expect(await readdir(folder('output'))).toContain('result-small.json')
@@ -91,10 +91,39 @@ describe('yt2script run', () => {
   it('직접 입력한 저장 폴더는 알려주는 명령에도 담는다', async () => {
     const chosen = join(root, '내 폴더')
 
-    await runCli(['run', LINK], answering('base', `"${chosen}"`))
+    await runCli(['run', LINK], answering('base', '', `"${chosen}"`))
 
     expect(await readdir(folder('내 폴더'))).toContain('result-base.json')
     expect(output()).toContain(`--whisper-model base --output "${chosen}"`)
+  })
+
+  it('언어를 묻고, 잘못 답하면 다시 묻고, 알려주는 명령에도 담는다', async () => {
+    await runCli(['run', LINK], answering('base', '한국어', 'KO', ''))
+
+    expect(output()).toContain('언어 코드가 잘못되었습니다')
+    expect(output()).toContain('--whisper-model base --language ko')
+  })
+
+  it.each([
+    [['-l', 'en'], 'en'],
+    [['--language', 'auto'], undefined],
+    [[], undefined],
+  ])('언어 옵션 %j 는 전사에 %s 로 전달된다', async (options, expected) => {
+    const languages: (string | undefined)[] = []
+    const base = environment()
+    const code = await runCli(['run', LINK, '-w', 'small', ...options], {
+      ...base,
+      dependencies: {
+        ...base.dependencies,
+        transcribe: async (_wavPath, _model, language) => {
+          languages.push(language)
+          return { language: 'ko', segments: [] }
+        },
+      },
+    })
+
+    expect(code).toBe(0)
+    expect(languages).toEqual([expected])
   })
 
   it('입력 도중 취소하면 종료 코드 1이다', async () => {

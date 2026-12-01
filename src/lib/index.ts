@@ -1,5 +1,6 @@
 export { type FailureKind, ProcessingError } from './errors.js'
 export { createFfmpegWavConverter } from './ffmpeg.js'
+export { parseLanguage } from './language.js'
 export {
   findWhisperModel,
   WHISPER_MODELS,

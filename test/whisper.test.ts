@@ -67,6 +67,31 @@ describe('whisper.cpp 전사', () => {
     expect(received?.stdinPath).toBe(WAV)
   })
 
+  it('지정한 언어를 whisper.cpp에 넘긴다', async () => {
+    let args: string[] = []
+    const run = producing((path) => copyFile(SAMPLE, path))
+    const transcribe = createWhisperTranscriber(modelsDir, async (command, given, options) => {
+      args = given
+      return run(command, given, options)
+    })
+
+    await transcribe(WAV, 'large-v3', 'en')
+
+    expect(args.join(' ')).toContain('-l en')
+  })
+
+  it('whisper.cpp가 모르는 언어 코드는 잘못된 입력이다', async () => {
+    const transcribe = createWhisperTranscriber(modelsDir, async () => ({
+      stdout: '',
+      stderr: "whisper_lang_id: unknown language 'xx'\nerror: unknown language 'xx'",
+    }))
+
+    await expect(transcribe(WAV, 'large-v3', 'xx')).rejects.toMatchObject({
+      kind: 'invalid-input',
+      message: expect.stringContaining('xx'),
+    })
+  })
+
   it('임시 출력 파일을 남기지 않는다', async () => {
     const transcribe = createWhisperTranscriber(
       modelsDir,

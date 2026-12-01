@@ -9,7 +9,7 @@ export function createWhisperTranscriber(
   modelsDir: string,
   run: RunCommand = runCommand,
 ): Transcribe {
-  return async (wavPath, model) => {
+  return async (wavPath, model, language) => {
     const modelFile = `ggml-${model}.bin`
     await requireModelFile(join(modelsDir, modelFile))
 
@@ -17,7 +17,7 @@ export function createWhisperTranscriber(
     // 모델 폴더를 cwd로 두고 WAV는 stdin으로 넣어, 인자를 모두 ASCII로 만든다.
     const outputName = `transcribe-${randomUUID()}`
     const outputPath = join(modelsDir, `${outputName}.json`)
-    const args = ['-m', modelFile, '-f', '-', '-l', 'auto', '-oj', '-of', outputName]
+    const args = ['-m', modelFile, '-f', '-', '-l', language ?? 'auto', '-oj', '-of', outputName]
     try {
       const { stderr } = await run('whisper-cli', args, { cwd: modelsDir, stdinPath: wavPath })
       return parseTranscript(await readOutput(outputPath, stderr))
@@ -43,6 +43,15 @@ async function readOutput(path: string, stderr: string | undefined): Promise<str
   try {
     return await readFile(path, 'utf8')
   } catch (error) {
+    // whisper-cli는 없는 언어 코드를 받아도 종료 코드 0으로 끝나고 출력 파일을 만들지 않는다.
+    const unknownLanguage = /unknown language '([^']*)'/.exec(stderr ?? '')
+    if (unknownLanguage) {
+      throw new ProcessingError(
+        'invalid-input',
+        `whisper.cpp가 지원하지 않는 언어 코드입니다: ${unknownLanguage[1]}`,
+        { cause: stderr },
+      )
+    }
     throw failed(stderr?.trim() || error)
   }
 }

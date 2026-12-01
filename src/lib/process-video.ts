@@ -1,6 +1,7 @@
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { ProcessingError } from './errors.js'
+import { parseLanguage } from './language.js'
 import { findWhisperModel, type WhisperModelName } from './models.js'
 import { dateFolderName, folderName, localIsoString } from './output-names.js'
 import { parseVideoLink, type VideoId, videoUrl } from './video-link.js'
@@ -32,8 +33,12 @@ export interface Transcript {
   segments: TranscriptSegment[]
 }
 
-/** wavPath의 16kHz 모노 WAV를 지정한 모델로 전사한다. */
-export type Transcribe = (wavPath: string, model: WhisperModelName) => Promise<Transcript>
+/** wavPath의 16kHz 모노 WAV를 지정한 모델로 전사한다. language가 없으면 자동 감지한다. */
+export type Transcribe = (
+  wavPath: string,
+  model: WhisperModelName,
+  language?: string,
+) => Promise<Transcript>
 
 export interface Dependencies {
   fetchVideoInfo: FetchVideoInfo
@@ -47,6 +52,8 @@ export interface ProcessRequest {
   link: string
   whisperModel: WhisperModelName
   outputDir: string
+  /** 언어 코드. 없으면 자동 감지한다. */
+  language?: string | undefined
 }
 
 export interface ResultDocument {
@@ -86,6 +93,7 @@ export async function processVideo(
     )
   }
   const videoId = parseVideoLink(request.link)
+  const language = parseLanguage(request.language)
   const startedAt = dependencies.now()
 
   const info = await dependencies.fetchVideoInfo(videoId)
@@ -108,7 +116,7 @@ export async function processVideo(
   let transcript: TranscriptDocument
   try {
     await dependencies.convertToWav(audioPath, wavPath)
-    const transcribed = await dependencies.transcribe(wavPath, model.name)
+    const transcribed = await dependencies.transcribe(wavPath, model.name, language)
     transcript = { source: 'whisper', model: model.name, ...transcribed }
   } finally {
     await rm(wavPath, { force: true })

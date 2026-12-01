@@ -5,6 +5,7 @@ import {
   findWhisperModel,
   ProcessingError,
   type ProcessRequest,
+  parseLanguage,
   parseVideoLink,
   processVideo,
   videoUrl,
@@ -29,6 +30,7 @@ interface Arguments {
   link?: string | undefined
   whisperModel?: string | undefined
   output?: string | undefined
+  language?: string | undefined
 }
 
 class Cancelled extends Error {}
@@ -36,11 +38,12 @@ class Cancelled extends Error {}
 const MODEL_NAMES = WHISPER_MODELS.map((model) => model.name).join(', ')
 
 const USAGE = `사용법:
-  yt2script run <영상링크> --whisper-model <이름> [--output <폴더>]
+  yt2script run <영상링크> --whisper-model <이름> [--language <코드>] [--output <폴더>]
   yt2script run                     하나씩 물어봅니다
 
 옵션:
   -w, --whisper-model <이름>        ${MODEL_NAMES}
+  -l, --language <코드>             영상에서 말하는 언어. ko, en 등 (기본: 자동 감지)
   -o, --output <폴더>               저장 위치 (기본: 프로젝트 폴더의 output)
   -h, --help                        이 안내를 보여줍니다`
 
@@ -66,6 +69,7 @@ export async function runCli(argv: string[], environment: CliEnvironment): Promi
     attempted = {
       link: args.link,
       whisperModel: args.whisperModel,
+      language: args.language,
     }
 
     const request = await completeRequest(args, environment)
@@ -119,6 +123,10 @@ function parseOptions(argv: string[]) {
           type: 'string',
           short: 'w',
         },
+        language: {
+          type: 'string',
+          short: 'l',
+        },
         output: {
           type: 'string',
           short: 'o',
@@ -152,6 +160,7 @@ function readArguments(argv: string[]): Arguments {
     link,
     whisperModel: values['whisper-model'],
     output: values.output,
+    language: values.language,
   }
 }
 
@@ -164,11 +173,13 @@ async function completeRequest(
   }
   const givenModel = args.whisperModel === undefined ? undefined : requireModel(args.whisperModel)
   const givenOutput = args.output === undefined ? undefined : resolve(args.output)
+  const givenLanguage = parseLanguage(args.language)
 
   if (args.link !== undefined && givenModel !== undefined) {
     return {
       link: args.link,
       whisperModel: givenModel,
+      language: givenLanguage,
       outputDir: givenOutput ?? environment.defaultOutputDir,
     }
   }
@@ -181,17 +192,21 @@ async function completeRequest(
 
   const link = args.link ?? (await askUntilValid(environment, '영상 링크: ', readLink))
   const whisperModel = givenModel ?? (await askModel(environment))
+  // --language auto처럼 직접 지정한 경우에는 다시 묻지 않는다.
+  const language =
+    args.language === undefined
+      ? await askUntilValid(
+          environment,
+          '언어 코드 (ko, en 등, Enter = 자동 감지): ',
+          parseLanguage,
+        )
+      : givenLanguage
   const outputDir = givenOutput ?? (await askOutputDir(environment))
+  const request = { link, whisperModel, language, outputDir }
 
   environment.print('\n다음에 바로 실행하려면 아래 명령을 입력해 주세요.')
-  environment.print(
-    `  ${directCommand({ link, whisperModel, outputDir }, environment.defaultOutputDir)}\n`,
-  )
-  return {
-    link,
-    whisperModel,
-    outputDir,
-  }
+  environment.print(`  ${directCommand(request, environment.defaultOutputDir)}\n`)
+  return request
 }
 
 function readLink(answer: string): string {
@@ -260,7 +275,8 @@ function unquote(text: string): string {
 
 function directCommand(request: ProcessRequest, defaultOutputDir: string): string {
   const url = videoUrl(parseVideoLink(request.link))
-  const command = `yt2script run "${url}" --whisper-model ${request.whisperModel}`
+  const language = request.language ? ` --language ${request.language}` : ''
+  const command = `yt2script run "${url}" --whisper-model ${request.whisperModel}${language}`
   if (request.outputDir === defaultOutputDir) {
     return command
   }

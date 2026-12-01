@@ -308,6 +308,14 @@ describe('processVideo', () => {
     expect(files).not.toContain('result-small.json')
   })
 
+  it('언어 코드 형식이 잘못되면 아무것도 만들지 않는다', async () => {
+    await expect(
+      processVideo(request({ language: '--help' }), dependencies()),
+    ).rejects.toMatchObject({ kind: 'invalid-input' })
+
+    expect(await readdir(outputDir)).toEqual([])
+  })
+
   it('새 결과를 쓰지 못하면 이전 결과 JSON도 남지 않는다', async () => {
     const { resultPath } = await processVideo(request(), dependencies())
     await mkdir(`${resultPath}.tmp`)
