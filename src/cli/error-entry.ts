@@ -17,6 +17,7 @@ export function toErrorEntry(error: unknown, request: Record<string, unknown>) {
     request,
     handled: {
       kind: known?.kind ?? 'unexpected',
+      reason: known?.reason,
       message: known?.message ?? '예상하지 못한 오류가 발생했습니다.',
       stage: known?.stage ?? null,
       detail,

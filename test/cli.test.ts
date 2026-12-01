@@ -173,6 +173,7 @@ describe('yt2script run', () => {
       new ProcessingError('video-unavailable', '볼 수 없는 영상입니다.', {
         cause: external.stderr,
         external,
+        reason: 'private',
       }),
     )
 
@@ -187,6 +188,7 @@ describe('yt2script run', () => {
       request: { link: LINK, whisperModel: 'small', outputDir: join(root, 'output') },
       handled: {
         kind: 'video-unavailable',
+        reason: 'private',
         message: '볼 수 없는 영상입니다.',
         stage: 'fetch-video-info',
       },
