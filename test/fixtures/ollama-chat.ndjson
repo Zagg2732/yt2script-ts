@@ -1,0 +1,14 @@
+{"model":"gemma4:12b","created_at":"2026-12-01T09:24:56.551705Z","message":{"role":"assistant","content":"{"},"done":false}
+{"model":"gemma4:12b","created_at":"2026-12-01T09:24:56.615256Z","message":{"role":"assistant","content":"\n"},"done":false}
+{"model":"gemma4:12b","created_at":"2026-12-01T09:24:56.6157091Z","message":{"role":"assistant","content":"  "},"done":false}
+{"model":"gemma4:12b","created_at":"2026-12-01T09:24:56.6157091Z","message":{"role":"assistant","content":"\""},"done":false}
+{"model":"gemma4:12b","created_at":"2026-12-01T09:24:56.6157091Z","message":{"role":"assistant","content":"color"},"done":false}
+{"model":"gemma4:12b","created_at":"2026-12-01T09:24:56.6355267Z","message":{"role":"assistant","content":"\":"},"done":false}
+{"model":"gemma4:12b","created_at":"2026-12-01T09:24:56.6355267Z","message":{"role":"assistant","content":" \""},"done":false}
+{"model":"gemma4:12b","created_at":"2026-12-01T09:24:56.6365319Z","message":{"role":"assistant","content":"파"},"done":false}
+{"model":"gemma4:12b","created_at":"2026-12-01T09:24:56.6564931Z","message":{"role":"assistant","content":"란"},"done":false}
+{"model":"gemma4:12b","created_at":"2026-12-01T09:24:56.6564931Z","message":{"role":"assistant","content":"색"},"done":false}
+{"model":"gemma4:12b","created_at":"2026-12-01T09:24:56.6564931Z","message":{"role":"assistant","content":"\""},"done":false}
+{"model":"gemma4:12b","created_at":"2026-12-01T09:24:56.6564931Z","message":{"role":"assistant","content":"\n"},"done":false}
+{"model":"gemma4:12b","created_at":"2026-12-01T09:24:56.6793242Z","message":{"role":"assistant","content":"}"},"done":false}
+{"model":"gemma4:12b","created_at":"2026-12-01T09:24:56.6793242Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":5486359600,"load_duration":5249136500,"prompt_eval_count":22,"prompt_eval_cached_count":0,"prompt_eval_duration":107627000,"eval_count":14,"eval_duration":127399000}

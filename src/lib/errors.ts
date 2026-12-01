@@ -6,6 +6,7 @@ export type FailureKind =
   | 'live-stream'
   | 'tool-missing'
   | 'transcription-failed'
+  | 'summary-failed'
   | 'unexpected'
 
 /** 볼 수 없는 영상의 세부 이유. 호출하는 쪽이 안내 문구를 해석하지 않고 구분한다. */
@@ -28,9 +29,9 @@ export type Stage =
 
 /** 외부 프로그램이 실제로 돌려준 내용. 우리가 분류하고 바꾼 것과 섞지 않는다. */
 export interface ExternalFailure {
-  tool: 'yt-dlp' | 'ffmpeg' | 'whisper-cli'
+  tool: 'yt-dlp' | 'ffmpeg' | 'whisper-cli' | 'ollama'
   args: string[]
-  /** 실행하지 못했거나 신호로 끝나면 null */
+  /** 실행하지 못했거나 신호로 끝나면 null. ollama는 HTTP 상태 코드 */
   exitCode: number | null
   stderr: string
 }

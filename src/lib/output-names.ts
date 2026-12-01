@@ -23,6 +23,12 @@ export function localIsoString(date: Date): string {
   return `${day}T${time}${sign}${hours}:${minutes}`
 }
 
+/** 대본과 요약의 시각 표기 HH:MM:SS */
+export function toClock(seconds: number): string {
+  const whole = Math.floor(seconds)
+  return [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60].map(pad).join(':')
+}
+
 function pad(value: number): string {
   return String(value).padStart(2, '0')
 }

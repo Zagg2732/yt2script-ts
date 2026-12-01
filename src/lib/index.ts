@@ -14,6 +14,12 @@ export {
   type WhisperModel,
   type WhisperModelName,
 } from './models.js'
+export {
+  createOllamaGenerator,
+  listOllamaModels,
+  OLLAMA_URL,
+  type OllamaOptions,
+} from './ollama.js'
 export { localIsoString } from './output-names.js'
 export {
   type CheckModel,
@@ -22,6 +28,8 @@ export {
   type DownloadAudio,
   type FailedResult,
   type FetchVideoInfo,
+  type GenerateAnswer,
+  type GenerateRequest,
   type LiveStatus,
   type ProcessOutcome,
   type ProcessRequest,
@@ -36,6 +44,7 @@ export {
 } from './process-video.js'
 export type { RunCommand } from './run-command.js'
 export { type ParsedSummary, parseSummary, SUMMARY_JSON_SCHEMA, type Summary } from './summary.js'
+export { summaryPrompt } from './summary-prompt.js'
 export { parseVideoLink, type VideoId, videoUrl } from './video-link.js'
 export { createWhisperModelCheck, createWhisperTranscriber } from './whisper.js'
 export { createYtDlpAudioDownloader, createYtDlpVideoInfoFetcher } from './yt-dlp.js'

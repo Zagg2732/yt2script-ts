@@ -1,0 +1,117 @@
+import { readFile } from 'node:fs/promises'
+import { describe, expect, it } from 'vitest'
+import { createOllamaGenerator, listOllamaModels, summaryPrompt } from '../src/lib/index.js'
+
+const request = {
+  model: 'gemma4:12b',
+  prompt: '요약해 주세요',
+  schema: { type: 'object' },
+  contextLength: 4096,
+}
+
+/** Ollama 대신 정해진 응답을 돌려주고, 받은 요청을 기록한다. */
+function responding(body: string, status = 200) {
+  const sent: { url: string; body: unknown }[] = []
+  const send: typeof fetch = async (url, init) => {
+    sent.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : undefined })
+    return new Response(body, { status })
+  }
+  return { sent, generate: createOllamaGenerator({ fetch: send }), fetch: send }
+}
+
+const refused: typeof fetch = async () => {
+  throw new TypeError('fetch failed')
+}
+
+describe('Ollama 요청', () => {
+  it('실제 스트림 응답의 조각을 이어 답을 만든다', async () => {
+    const stream = await readFile(new URL('./fixtures/ollama-chat.ndjson', import.meta.url), 'utf8')
+
+    const answer = await responding(stream).generate(request)
+
+    expect(JSON.parse(answer)).toEqual({ color: '파란색' })
+  })
+
+  it('형식, context 길이를 지정하고 생각 모드와 입력 자르기를 끈다', async () => {
+    const { sent, generate } = responding(
+      '{"message":{"content":"{}"},"done":true,"done_reason":"stop"}',
+    )
+
+    await generate(request)
+
+    expect(sent).toEqual([
+      {
+        url: 'http://localhost:11434/api/chat',
+        body: expect.objectContaining({
+          model: 'gemma4:12b',
+          messages: [{ role: 'user', content: '요약해 주세요' }],
+          format: { type: 'object' },
+          think: false,
+          truncate: false,
+          options: expect.objectContaining({ num_ctx: 4096 }),
+        }),
+      },
+    ])
+  })
+
+  it.each([
+    // 두 문구는 실제 Ollama 0.40.19의 HTTP 400 응답이다.
+    '{"error":"request (16732 tokens) exceeds the available context size (2048 tokens), try increasing it"}',
+    '{"error":"the prompt is longer than the context length currently available to the model"}',
+  ])('입력이 context를 넘으면 그 이유를 알린다: %s', async (body) => {
+    await expect(responding(body, 400).generate(request)).rejects.toMatchObject({
+      kind: 'summary-failed',
+      message: expect.stringContaining('context'),
+      external: { tool: 'ollama', exitCode: 400, stderr: body },
+    })
+  })
+
+  it('없는 모델은 도구 없음이다', async () => {
+    const body = '{"error":"model \'no-such-model:1b\' not found"}'
+
+    await expect(responding(body, 404).generate(request)).rejects.toMatchObject({
+      kind: 'tool-missing',
+    })
+  })
+
+  it('연결할 수 없으면 도구 없음이다', async () => {
+    await expect(createOllamaGenerator({ fetch: refused })(request)).rejects.toMatchObject({
+      kind: 'tool-missing',
+      message: expect.stringContaining('http://localhost:11434'),
+    })
+    await expect(listOllamaModels({ fetch: refused })).rejects.toMatchObject({
+      kind: 'tool-missing',
+    })
+  })
+
+  it.each([
+    ['답이 한도에서 끊기면', '{"message":{"content":"{\\"a"},"done":true,"done_reason":"length"}'],
+    ['끝 표시 없이 끊기면', '{"message":{"content":"{"},"done":false}'],
+    ['도중에 오류를 보내면', '{"error":"CUDA out of memory"}'],
+    ['응답이 JSON이 아니면', '<html>'],
+  ])('%s 요약 실패다', async (_name, body) => {
+    await expect(responding(body).generate(request)).rejects.toMatchObject({
+      kind: 'summary-failed',
+      external: { tool: 'ollama' },
+    })
+  })
+
+  it('설치된 모델 이름 목록을 돌려준다', async () => {
+    const { fetch } = responding('{"models":[{"name":"gemma4:12b"},{"name":"qwen3:8b"}]}')
+
+    expect(await listOllamaModels({ fetch })).toEqual(['gemma4:12b', 'qwen3:8b'])
+  })
+})
+
+describe('요약 지시문', () => {
+  it('제목, 시각이 붙은 대본, 답의 형식을 담는다', () => {
+    const prompt = summaryPrompt('새 기능 소개', [
+      { start: 0, end: 2, text: '안녕하세요' },
+      { start: 3725.9, end: 3730, text: '마칩니다' },
+    ])
+
+    expect(prompt).toContain('<video_title>\n새 기능 소개\n</video_title>')
+    expect(prompt).toContain('[00:00:00] 안녕하세요\n[01:02:05] 마칩니다')
+    expect(prompt).toContain('"watchPoints"')
+  })
+})

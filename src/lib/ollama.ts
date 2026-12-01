@@ -1,0 +1,123 @@
+import { type ExternalFailure, ProcessingError } from './errors.js'
+import type { GenerateAnswer } from './process-video.js'
+
+export const OLLAMA_URL = 'http://localhost:11434'
+
+const CONTEXT_EXCEEDED = /exceeds the available context size|longer than the context length/i
+
+export interface OllamaOptions {
+  baseUrl?: string
+  fetch?: typeof fetch
+}
+
+export async function listOllamaModels(options: OllamaOptions = {}): Promise<string[]> {
+  const response = await request(options, '/api/tags', [])
+  const data = (await response.json()) as { models?: { name?: unknown }[] }
+  return (data.models ?? []).flatMap(({ name }) => (typeof name === 'string' ? [name] : []))
+}
+
+export function createOllamaGenerator(options: OllamaOptions = {}): GenerateAnswer {
+  return async ({ model, prompt, schema, contextLength }) => {
+    const args = [`model=${model}`, `num_ctx=${contextLength}`]
+    const response = await request(options, '/api/chat', args, {
+      model,
+      messages: [{ role: 'user', content: prompt }],
+      format: schema,
+      think: false,
+      // 긴 생성은 응답 헤더를 기다리는 fetch의 제한 시간을 넘길 수 있어 나눠 받는다.
+      stream: true,
+      // 입력이 context를 넘으면 잘라서 처리하지 말고 거절하게 한다.
+      truncate: false,
+      options: { num_ctx: contextLength, temperature: 0.2 },
+    })
+    return readAnswer(response, args)
+  }
+}
+
+async function request(
+  { baseUrl = OLLAMA_URL, fetch: send = fetch }: OllamaOptions,
+  path: string,
+  args: string[],
+  body?: object,
+): Promise<Response> {
+  let response: Response
+  try {
+    response = await send(
+      `${baseUrl}${path}`,
+      body ? { method: 'POST', body: JSON.stringify(body) } : undefined,
+    )
+  } catch (error) {
+    throw new ProcessingError(
+      'tool-missing',
+      `Ollama에 연결할 수 없습니다. 설치하고 실행한 뒤 다시 시도해 주세요: ${baseUrl}`,
+      { cause: error, external: external(args, null, '') },
+    )
+  }
+  if (!response.ok) {
+    throw httpError(response.status, await response.text(), args)
+  }
+  return response
+}
+
+function httpError(status: number, text: string, args: string[]): ProcessingError {
+  const options = { cause: text, external: external(args, status, text) }
+  if (status === 404) {
+    return new ProcessingError('tool-missing', 'Ollama에 해당 요약 모델이 없습니다.', options)
+  }
+  if (CONTEXT_EXCEEDED.test(text)) {
+    return new ProcessingError(
+      'summary-failed',
+      '대본이 길어 context에 들어가지 않습니다. context 길이를 늘려 주세요.',
+      options,
+    )
+  }
+  return failed(options)
+}
+
+/** 한 줄에 JSON 하나인 스트림에서 답을 이어 붙인다. */
+async function readAnswer(response: Response, args: string[]): Promise<string> {
+  let answer = ''
+  let doneReason: unknown
+  let received = ''
+  try {
+    received = await response.text()
+    for (const line of received.split('\n')) {
+      if (!line.trim()) {
+        continue
+      }
+      const chunk = JSON.parse(line) as {
+        message?: { content?: string }
+        done?: boolean
+        done_reason?: string
+        error?: string
+      }
+      if (chunk.error) {
+        throw new Error(chunk.error)
+      }
+      answer += chunk.message?.content ?? ''
+      if (chunk.done) {
+        doneReason = chunk.done_reason
+      }
+    }
+  } catch (error) {
+    throw failed({ cause: error, external: external(args, response.status, received.slice(-2000)) })
+  }
+  if (doneReason !== 'stop') {
+    // length면 답이 context 한도에서 끊긴 것이다. 같은 요청을 다시 해도 같다.
+    const why = `done_reason=${String(doneReason)}`
+    throw failed({ cause: why, external: external(args, response.status, why) })
+  }
+  return answer
+}
+
+function failed(options: { cause: unknown; external: ExternalFailure }): ProcessingError {
+  return new ProcessingError(
+    'summary-failed',
+    '요약에 실패했습니다. 자세한 내용은 에러 로그를 확인해 주세요.',
+    options,
+  )
+}
+
+function external(args: string[], status: number | null, stderr: string): ExternalFailure {
+  return { tool: 'ollama', args, exitCode: status, stderr }
+}

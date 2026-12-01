@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path'
 import { type FailureKind, ProcessingError, type Stage } from './errors.js'
 import { parseLanguage } from './language.js'
 import { findWhisperModel, type WhisperModelName } from './models.js'
-import { dateFolderName, folderName, localIsoString } from './output-names.js'
+import { dateFolderName, folderName, localIsoString, toClock } from './output-names.js'
 import { parseVideoLink, type VideoId, videoUrl } from './video-link.js'
 
 export type LiveStatus = 'not_live' | 'was_live' | 'is_live' | 'is_upcoming' | 'post_live'
@@ -42,6 +42,17 @@ export type Transcribe = (
 
 /** 모델을 쓸 수 없으면 ProcessingError를 던진다. */
 export type CheckModel = (model: WhisperModelName) => Promise<void>
+
+export interface GenerateRequest {
+  model: string
+  prompt: string
+  /** 답이 따라야 하는 JSON schema */
+  schema: object
+  contextLength: number
+}
+
+/** LLM에 한 번 요청하고 답 글자를 돌려준다. */
+export type GenerateAnswer = (request: GenerateRequest) => Promise<string>
 
 export interface Dependencies {
   checkModel: CheckModel
@@ -210,13 +221,6 @@ function toJson(value: unknown): string {
 
 function toTimestampedText(segments: TranscriptSegment[]): string {
   return segments.map(({ start, text }) => `[${toClock(start)}] ${text}\n`).join('')
-}
-
-function toClock(seconds: number): string {
-  const whole = Math.floor(seconds)
-  return [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60]
-    .map((part) => String(part).padStart(2, '0'))
-    .join(':')
 }
 
 async function writeAtomically(path: string, content: string): Promise<void> {
