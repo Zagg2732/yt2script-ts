@@ -3,6 +3,7 @@ import { createInterface, type Interface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import {
   createFfmpegWavConverter,
+  createWhisperModelCheck,
   createWhisperTranscriber,
   createYtDlpAudioDownloader,
   createYtDlpVideoInfoFetcher,
@@ -35,6 +36,7 @@ process.exitCode = await runCli(process.argv.slice(2), {
   print: (line) => console.log(line),
   printError: (line) => console.error(line),
   dependencies: {
+    checkModel: createWhisperModelCheck(projectPath('models')),
     fetchVideoInfo: createYtDlpVideoInfoFetcher(),
     downloadAudio: createYtDlpAudioDownloader(),
     convertToWav: createFfmpegWavConverter(),

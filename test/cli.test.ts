@@ -34,6 +34,7 @@ function environment(overrides: Partial<CliEnvironment> = {}): CliEnvironment {
     print: (line) => printed.push(line),
     printError: (line) => printed.push(line),
     dependencies: {
+      checkModel: async () => {},
       fetchVideoInfo: async () => ({ title: '제목', liveStatus: 'not_live' }),
       downloadAudio,
       convertToWav: async () => {},

@@ -33,6 +33,7 @@ function downloading(content: string): Dependencies['downloadAudio'] {
 
 function dependencies(info: Partial<VideoInfo> = {}): Dependencies {
   return {
+    checkModel: async () => {},
     downloadAudio: downloading('audio'),
     convertToWav: async (_audioPath, wavPath) => writeFile(wavPath, 'wav'),
     transcribe: async () => ({
@@ -367,6 +368,28 @@ describe('processVideo', () => {
     await expect(processVideo(request(), dependencies())).rejects.toMatchObject({
       stage: 'save-result',
     })
+  })
+
+  it('모델이 없으면 영상 조회나 내려받기 전에 끝나고 아무것도 만들지 않는다', async () => {
+    const called: string[] = []
+    const processing = processVideo(request({ whisperModel: 'large-v3' }), {
+      ...dependencies(),
+      checkModel: async (model) => {
+        throw new ProcessingError('tool-missing', `${model} 없음`)
+      },
+      fetchVideoInfo: async () => {
+        called.push('fetch')
+        return { title: 't', liveStatus: 'not_live' }
+      },
+    })
+
+    await expect(processing).rejects.toMatchObject({
+      kind: 'tool-missing',
+      message: 'large-v3 없음',
+      stage: 'check-model',
+    })
+    expect(called).toEqual([])
+    expect(await readdir(outputDir)).toEqual([])
   })
 
   it('새 결과를 쓰지 못하면 이전 결과 JSON도 남지 않는다', async () => {

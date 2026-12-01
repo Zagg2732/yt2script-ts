@@ -2,16 +2,35 @@ import { randomUUID } from 'node:crypto'
 import { access, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { type ExternalFailure, ProcessingError } from './errors.js'
-import type { Transcribe, Transcript } from './process-video.js'
+import type { WhisperModelName } from './models.js'
+import type { CheckModel, Transcribe, Transcript } from './process-video.js'
 import { type RunCommand, runCommand, toExternalFailure } from './run-command.js'
+
+export function createWhisperModelCheck(modelsDir: string): CheckModel {
+  return async (model) => {
+    const path = join(modelsDir, modelFileName(model))
+    try {
+      await access(path)
+    } catch (error) {
+      throw new ProcessingError('tool-missing', `Whisper 모델 파일이 없습니다: ${path}`, {
+        cause: error,
+      })
+    }
+  }
+}
+
+function modelFileName(model: WhisperModelName): string {
+  return `ggml-${model}.bin`
+}
 
 export function createWhisperTranscriber(
   modelsDir: string,
   run: RunCommand = runCommand,
 ): Transcribe {
+  const checkModel = createWhisperModelCheck(modelsDir)
   return async (wavPath, model, language) => {
-    const modelFile = `ggml-${model}.bin`
-    await requireModelFile(join(modelsDir, modelFile))
+    const modelFile = modelFileName(model)
+    await checkModel(model)
 
     // Windows의 whisper-cli는 인자에 든 한글과 이모지 경로를 처리하지 못한다.
     // 모델 폴더를 cwd로 두고 WAV는 stdin으로 넣어, 인자를 모두 ASCII로 만든다.
@@ -29,16 +48,6 @@ export function createWhisperTranscriber(
     } finally {
       await rm(outputPath, { force: true })
     }
-  }
-}
-
-async function requireModelFile(path: string): Promise<void> {
-  try {
-    await access(path)
-  } catch (error) {
-    throw new ProcessingError('tool-missing', `Whisper 모델 파일이 없습니다: ${path}`, {
-      cause: error,
-    })
   }
 }
 

@@ -17,6 +17,7 @@ export type UnavailableReason =
 
 /** 처리 흐름에서 실패한 단계. 입력 검사에서 거절하면 단계가 없다. */
 export type Stage =
+  | 'check-model'
   | 'fetch-video-info'
   | 'download-audio'
   | 'convert-audio'

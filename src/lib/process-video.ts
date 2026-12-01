@@ -40,7 +40,11 @@ export type Transcribe = (
   language?: string,
 ) => Promise<Transcript>
 
+/** 모델을 쓸 수 없으면 ProcessingError를 던진다. */
+export type CheckModel = (model: WhisperModelName) => Promise<void>
+
 export interface Dependencies {
+  checkModel: CheckModel
   fetchVideoInfo: FetchVideoInfo
   downloadAudio: DownloadAudio
   convertToWav: ConvertToWav
@@ -108,6 +112,8 @@ export async function processVideo(
   const videoId = parseVideoLink(request.link)
   const language = parseLanguage(request.language)
   const startedAt = dependencies.now()
+
+  await inStage('check-model', () => dependencies.checkModel(model.name))
 
   const info = await inStage('fetch-video-info', async () => {
     const fetched = await dependencies.fetchVideoInfo(videoId)

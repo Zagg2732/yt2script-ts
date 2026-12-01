@@ -3,7 +3,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createWhisperTranscriber, type RunCommand } from '../src/lib/index.js'
+import {
+  createWhisperModelCheck,
+  createWhisperTranscriber,
+  type RunCommand,
+} from '../src/lib/index.js'
 
 const SAMPLE = fileURLToPath(new URL('./fixtures/whisper-output.json', import.meta.url))
 const WAV = join('영상 폴더 💀', 'transcription.wav')
@@ -112,6 +116,13 @@ describe('whisper.cpp 전사', () => {
       kind: 'tool-missing',
       message: expect.stringContaining(join(modelsDir, 'ggml-small.bin')),
     })
+  })
+
+  it('모델 확인은 파일이 있으면 통과하고 없으면 도구 없음이다', async () => {
+    const checkModel = createWhisperModelCheck(modelsDir)
+
+    await expect(checkModel('large-v3')).resolves.toBeUndefined()
+    await expect(checkModel('tiny')).rejects.toMatchObject({ kind: 'tool-missing' })
   })
 
   it('whisper-cli가 없으면 도구 없음이다', async () => {

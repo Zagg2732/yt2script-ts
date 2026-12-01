@@ -15,6 +15,7 @@ export {
 } from './models.js'
 export { localIsoString } from './output-names.js'
 export {
+  type CheckModel,
   type ConvertToWav,
   type Dependencies,
   type DownloadAudio,
@@ -34,5 +35,5 @@ export {
 } from './process-video.js'
 export type { RunCommand } from './run-command.js'
 export { parseVideoLink, type VideoId, videoUrl } from './video-link.js'
-export { createWhisperTranscriber } from './whisper.js'
+export { createWhisperModelCheck, createWhisperTranscriber } from './whisper.js'
 export { createYtDlpAudioDownloader, createYtDlpVideoInfoFetcher } from './yt-dlp.js'

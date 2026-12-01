@@ -50,6 +50,7 @@ describe('yt-dlp 출력 해석', () => {
     const processing = processVideo(
       { link: 'https://youtu.be/Mfr8_YSO4U4', whisperModel: 'small', outputDir },
       {
+        checkModel: async () => {},
         fetchVideoInfo: failingWith({ code: 1, stderr }),
         downloadAudio: unused,
         convertToWav: unused,
