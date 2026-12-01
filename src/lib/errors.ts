@@ -3,6 +3,7 @@ export type FailureKind =
   | 'video-unavailable'
   | 'live-stream'
   | 'tool-missing'
+  | 'transcription-failed'
   | 'unexpected'
 
 export class ProcessingError extends Error {

@@ -1,0 +1,136 @@
+import { copyFile, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createWhisperTranscriber, type RunCommand } from '../src/lib/index.js'
+
+const SAMPLE = fileURLToPath(new URL('./fixtures/whisper-output.json', import.meta.url))
+const WAV = join('영상 폴더 💀', 'transcription.wav')
+
+let modelsDir: string
+
+beforeEach(async () => {
+  modelsDir = await mkdtemp(join(tmpdir(), 'yt2script-models-'))
+  await writeFile(join(modelsDir, 'ggml-large-v3.bin'), 'model')
+})
+
+afterEach(async () => {
+  await rm(modelsDir, { recursive: true, force: true })
+})
+
+/** whisper-cli처럼 -of로 받은 이름의 JSON을 cwd에 만든다. */
+function producing(write: (path: string) => Promise<void>): RunCommand {
+  return async (_command, args, options) => {
+    await write(join(options?.cwd ?? '', `${args[args.indexOf('-of') + 1]}.json`))
+    return { stdout: '', stderr: '' }
+  }
+}
+
+function failingWith(properties: Record<string, unknown>): RunCommand {
+  return async () => {
+    throw Object.assign(new Error('command failed'), properties)
+  }
+}
+
+describe('whisper.cpp 전사', () => {
+  it('실제 출력에서 언어와 초 단위 구간을 읽는다', async () => {
+    const transcribe = createWhisperTranscriber(
+      modelsDir,
+      producing((path) => copyFile(SAMPLE, path)),
+    )
+
+    const transcript = await transcribe(WAV, 'large-v3')
+
+    expect(transcript.language).toBe('ko')
+    expect(transcript.segments).toHaveLength(4)
+    expect(transcript.segments[1]).toEqual({
+      start: 2.86,
+      end: 6.1,
+      text: '점심에는 김치찌개를 먹었습니다.',
+    })
+  })
+
+  it('한글 경로를 인자에 넣지 않고 WAV는 stdin으로 넘긴다', async () => {
+    let received: { args: string[]; cwd?: string; stdinPath?: string } | undefined
+    const run = producing((path) => copyFile(SAMPLE, path))
+    const transcribe = createWhisperTranscriber(modelsDir, async (command, args, options) => {
+      received = { args, ...options }
+      return run(command, args, options)
+    })
+
+    await transcribe(WAV, 'large-v3')
+
+    expect(received?.args.every((arg) => /^[ -~]+$/.test(arg))).toBe(true)
+    expect(received?.args).toEqual(expect.arrayContaining(['ggml-large-v3.bin', '-', 'auto']))
+    expect(received?.cwd).toBe(modelsDir)
+    expect(received?.stdinPath).toBe(WAV)
+  })
+
+  it('임시 출력 파일을 남기지 않는다', async () => {
+    const transcribe = createWhisperTranscriber(
+      modelsDir,
+      producing((path) => copyFile(SAMPLE, path)),
+    )
+
+    await transcribe(WAV, 'large-v3')
+
+    expect(await readdir(modelsDir)).toEqual(['ggml-large-v3.bin'])
+  })
+
+  it('모델 파일이 없으면 실행하지 않고 파일 위치를 알린다', async () => {
+    const transcribe = createWhisperTranscriber(modelsDir, async () => {
+      throw new Error('실행하면 안 됩니다')
+    })
+
+    await expect(transcribe(WAV, 'small')).rejects.toMatchObject({
+      kind: 'tool-missing',
+      message: expect.stringContaining(join(modelsDir, 'ggml-small.bin')),
+    })
+  })
+
+  it('whisper-cli가 없으면 도구 없음이다', async () => {
+    const transcribe = createWhisperTranscriber(
+      modelsDir,
+      failingWith({ code: 'ENOENT', syscall: 'spawn whisper-cli' }),
+    )
+
+    await expect(transcribe(WAV, 'large-v3')).rejects.toMatchObject({ kind: 'tool-missing' })
+  })
+
+  it('입력 WAV가 없는 것은 도구 없음이 아니라 전사 실패다', async () => {
+    const transcribe = createWhisperTranscriber(
+      modelsDir,
+      failingWith({ code: 'ENOENT', syscall: 'open' }),
+    )
+
+    await expect(transcribe(WAV, 'large-v3')).rejects.toMatchObject({
+      kind: 'transcription-failed',
+    })
+  })
+
+  it('비정상 종료하면 원본 메시지를 남기고 만들다 만 출력을 지운다', async () => {
+    const transcribe = createWhisperTranscriber(modelsDir, async (_command, args, options) => {
+      await writeFile(join(options?.cwd ?? '', `${args[args.indexOf('-of') + 1]}.json`), '{')
+      throw Object.assign(new Error('crash'), { code: 3221226505, stderr: 'CUDA out of memory' })
+    })
+
+    await expect(transcribe(WAV, 'large-v3')).rejects.toMatchObject({
+      kind: 'transcription-failed',
+      cause: 'CUDA out of memory',
+    })
+    expect(await readdir(modelsDir)).toEqual(['ggml-large-v3.bin'])
+  })
+
+  it.each([
+    ['출력 파일이 없으면', producing(async () => {})],
+    ['출력이 JSON이 아니면', producing((path) => writeFile(path, 'not json'))],
+    ['구간 목록이 없으면', producing((path) => writeFile(path, '{"result":{"language":"ko"}}'))],
+  ])('%s 전사 실패다', async (_name, run) => {
+    const transcribe = createWhisperTranscriber(modelsDir, run)
+
+    await expect(transcribe(WAV, 'large-v3')).rejects.toMatchObject({
+      kind: 'transcription-failed',
+    })
+  })
+})

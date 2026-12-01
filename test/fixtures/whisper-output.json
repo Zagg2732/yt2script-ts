@@ -1,0 +1,76 @@
+{
+	"systeminfo": "WHISPER : VITISAI = 0 | COREML = 0 | OPENVINO = 0 | CUDA : ARCHS = 500,610,700,750,800,860,890,900 | FA_QUANTS = q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16,f8_e4m3-f8_e4m3 | NATIVE_FP8 = 1 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | OPENMP = 1 | REPACK = 1 | ",
+	"model": {
+		"type": "large",
+		"multilingual": true,
+		"vocab": 51866,
+		"audio": {
+			"ctx": 1500,
+			"state": 1280,
+			"head": 20,
+			"layer": 32
+		},
+		"text": {
+			"ctx": 448,
+			"state": 1280,
+			"head": 20,
+			"layer": 32
+		},
+		"mels": 128,
+		"ftype": 1
+	},
+	"params": {
+		"model": "ggml-large-v3.bin",
+		"language": "auto",
+		"translate": false
+	},
+	"result": {
+		"language": "ko"
+	},
+	"transcription": [
+		{
+			"timestamps": {
+				"from": "00:00:00,000",
+				"to": "00:00:02,860"
+			},
+			"offsets": {
+				"from": 0,
+				"to": 2860
+			},
+			"text": " 오늘은 날씨가 참 좋습니다."
+		},
+		{
+			"timestamps": {
+				"from": "00:00:02,860",
+				"to": "00:00:06,100"
+			},
+			"offsets": {
+				"from": 2860,
+				"to": 6100
+			},
+			"text": " 점심에는 김치찌개를 먹었습니다."
+		},
+		{
+			"timestamps": {
+				"from": "00:00:06,100",
+				"to": "00:00:08,940"
+			},
+			"offsets": {
+				"from": 6100,
+				"to": 8940
+			},
+			"text": " 오늘은 날씨가 참 좋습니다."
+		},
+		{
+			"timestamps": {
+				"from": "00:00:08,940",
+				"to": "00:00:12,140"
+			},
+			"offsets": {
+				"from": 8940,
+				"to": 12140
+			},
+			"text": " 점심에는 김치찌개를 먹었습니다."
+		}
+	]
+}

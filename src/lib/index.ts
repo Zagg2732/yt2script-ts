@@ -17,8 +17,12 @@ export {
   type ProcessRequest,
   processVideo,
   type ResultDocument,
+  type Transcribe,
+  type Transcript,
+  type TranscriptSegment,
   type VideoInfo,
 } from './process-video.js'
 export type { RunCommand } from './run-command.js'
 export { parseVideoLink, type VideoId, videoUrl } from './video-link.js'
+export { createWhisperTranscriber } from './whisper.js'
 export { createYtDlpAudioDownloader, createYtDlpVideoInfoFetcher } from './yt-dlp.js'

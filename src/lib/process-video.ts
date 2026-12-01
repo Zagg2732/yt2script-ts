@@ -20,6 +20,21 @@ export type DownloadAudio = (videoId: VideoId, folder: string) => Promise<string
 /** audioPath의 음성을 전사용 WAV로 wavPath에 만든다. */
 export type ConvertToWav = (audioPath: string, wavPath: string) => Promise<void>
 
+export interface TranscriptSegment {
+  /** 초 단위 */
+  start: number
+  end: number
+  text: string
+}
+
+export interface Transcript {
+  language: string
+  segments: TranscriptSegment[]
+}
+
+/** wavPath의 16kHz 모노 WAV를 지정한 모델로 전사한다. */
+export type Transcribe = (wavPath: string, model: WhisperModelName) => Promise<Transcript>
+
 export interface Dependencies {
   fetchVideoInfo: FetchVideoInfo
   downloadAudio: DownloadAudio

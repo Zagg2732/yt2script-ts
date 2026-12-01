@@ -4,6 +4,9 @@ logs/
 node_modules/
 dist/
 
+# Whisper 모델 파일
+models/
+
 # 개인 자료와 개발 환경
 personal/
 .scratch/
