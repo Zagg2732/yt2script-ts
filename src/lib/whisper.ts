@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { access, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ProcessingError } from './errors.js'
+import { type ExternalFailure, ProcessingError } from './errors.js'
 import type { Transcribe, Transcript } from './process-video.js'
-import { type RunCommand, runCommand } from './run-command.js'
+import { type RunCommand, runCommand, toExternalFailure } from './run-command.js'
 
 export function createWhisperTranscriber(
   modelsDir: string,
@@ -18,11 +18,14 @@ export function createWhisperTranscriber(
     const outputName = `transcribe-${randomUUID()}`
     const outputPath = join(modelsDir, `${outputName}.json`)
     const args = ['-m', modelFile, '-f', '-', '-l', language ?? 'auto', '-oj', '-of', outputName]
+    // 실행은 성공했지만 결과를 쓸 수 없을 때도 외부 응답을 남긴다.
+    let ran: ExternalFailure | undefined
     try {
       const { stderr } = await run('whisper-cli', args, { cwd: modelsDir, stdinPath: wavPath })
-      return parseTranscript(await readOutput(outputPath, stderr))
+      ran = { tool: 'whisper-cli', args, exitCode: 0, stderr: stderr?.trim() ?? '' }
+      return parseTranscript(await readOutput(outputPath, ran))
     } catch (error) {
-      throw toProcessingError(error)
+      throw toProcessingError(error, ran ?? toExternalFailure('whisper-cli', args, error))
     } finally {
       await rm(outputPath, { force: true })
     }
@@ -39,20 +42,20 @@ async function requireModelFile(path: string): Promise<void> {
   }
 }
 
-async function readOutput(path: string, stderr: string | undefined): Promise<string> {
+async function readOutput(path: string, ran: ExternalFailure): Promise<string> {
   try {
     return await readFile(path, 'utf8')
   } catch (error) {
     // whisper-cli는 없는 언어 코드를 받아도 종료 코드 0으로 끝나고 출력 파일을 만들지 않는다.
-    const unknownLanguage = /unknown language '([^']*)'/.exec(stderr ?? '')
+    const unknownLanguage = /unknown language '([^']*)'/.exec(ran.stderr)
     if (unknownLanguage) {
       throw new ProcessingError(
         'invalid-input',
         `whisper.cpp가 지원하지 않는 언어 코드입니다: ${unknownLanguage[1]}`,
-        { cause: stderr },
+        { cause: ran.stderr, external: ran },
       )
     }
-    throw failed(stderr?.trim() || error)
+    throw failed(ran.stderr || error)
   }
 }
 
@@ -75,26 +78,28 @@ function parseTranscript(output: string): Transcript {
   return { language, segments: segments.filter((segment) => segment.text !== '') }
 }
 
-function failed(cause: unknown): ProcessingError {
+function failed(cause: unknown, external?: ExternalFailure): ProcessingError {
   return new ProcessingError(
     'transcription-failed',
     '전사에 실패했습니다. 자세한 내용은 에러 로그를 확인해 주세요.',
-    { cause },
+    { cause, external },
   )
 }
 
-function toProcessingError(error: unknown): ProcessingError {
+function toProcessingError(error: unknown, external: ExternalFailure): ProcessingError {
   if (error instanceof ProcessingError) {
-    return error
+    // 출력 해석에서 던진 오류에는 외부 응답이 아직 없다.
+    return error.external
+      ? error
+      : new ProcessingError(error.kind, error.message, { cause: error.cause, external })
   }
-  const failure = error as { code?: unknown; syscall?: unknown; stderr?: unknown }
+  const failure = error as { code?: unknown; syscall?: unknown }
   if (failure.code === 'ENOENT' && String(failure.syscall).startsWith('spawn')) {
     return new ProcessingError(
       'tool-missing',
       'whisper-cli를 찾을 수 없습니다. whisper.cpp를 설치하고 PATH에 등록해 주세요.',
-      { cause: error },
+      { cause: error, external },
     )
   }
-  const stderr = typeof failure.stderr === 'string' ? failure.stderr.trim() : ''
-  return failed(stderr || error)
+  return failed(external.stderr || error, external)
 }

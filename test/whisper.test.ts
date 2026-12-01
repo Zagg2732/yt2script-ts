@@ -142,9 +142,21 @@ describe('whisper.cpp 전사', () => {
 
     await expect(transcribe(WAV, 'large-v3')).rejects.toMatchObject({
       kind: 'transcription-failed',
-      cause: 'CUDA out of memory',
+      external: { tool: 'whisper-cli', exitCode: 3221226505, stderr: 'CUDA out of memory' },
     })
     expect(await readdir(modelsDir)).toEqual(['ggml-large-v3.bin'])
+  })
+
+  it('실행은 성공했지만 출력을 해석하지 못해도 whisper.cpp의 응답을 남긴다', async () => {
+    const run = producing((path) => writeFile(path, '{}'))
+    const transcribe = createWhisperTranscriber(modelsDir, async (command, args, options) => ({
+      ...(await run(command, args, options)),
+      stderr: 'whisper log',
+    }))
+
+    await expect(transcribe(WAV, 'large-v3')).rejects.toMatchObject({
+      external: { tool: 'whisper-cli', exitCode: 0, stderr: 'whisper log' },
+    })
   })
 
   it.each([

@@ -39,6 +39,20 @@ describe('yt-dlp 출력 해석', () => {
     },
   )
 
+  it('우리가 분류해도 yt-dlp가 돌려준 내용을 그대로 담는다', async () => {
+    const stderr = await fixture('members-only.stderr.txt')
+
+    await expect(failingWith({ code: 1, stderr })(id)).rejects.toMatchObject({
+      kind: 'video-unavailable',
+      external: {
+        tool: 'yt-dlp',
+        exitCode: 1,
+        stderr: stderr.trim(),
+        args: expect.arrayContaining(['--dump-single-json']),
+      },
+    })
+  })
+
   it('접근이 제한된 영상은 수집하지 않는다', async () => {
     const stdout = JSON.stringify({ title: '회원 전용 영상', availability: 'subscriber_only' })
 

@@ -142,7 +142,9 @@ describe('processVideo', () => {
       },
     }
 
-    await expect(processVideo(request(), failing)).rejects.toThrow('broken audio')
+    await expect(processVideo(request(), failing)).rejects.toMatchObject({
+      cause: { message: 'broken audio' },
+    })
 
     expect(await readdir(dirname(resultPath))).not.toContain('transcription.wav')
     expect(await readResult(resultPath)).toMatchObject({ status: 'failed' })
@@ -157,7 +159,9 @@ describe('processVideo', () => {
       },
     }
 
-    await expect(processVideo(request(), failing)).rejects.toThrow('network down')
+    await expect(processVideo(request(), failing)).rejects.toMatchObject({
+      cause: { message: 'network down' },
+    })
 
     expect(await readResult(resultPath)).toEqual({
       formatVersion: 1,
@@ -331,6 +335,38 @@ describe('processVideo', () => {
     ).rejects.toMatchObject({ kind: 'invalid-input' })
 
     expect(await readdir(outputDir)).toEqual([])
+  })
+
+  const boom = async (): Promise<never> => {
+    throw new Error('boom')
+  }
+
+  it.each([
+    ['fetch-video-info', { fetchVideoInfo: boom }],
+    ['download-audio', { downloadAudio: boom }],
+    ['convert-audio', { convertToWav: boom }],
+    ['transcribe', { transcribe: boom }],
+  ] as const)('%s 단계의 실패를 알 수 있게 알린다', async (stage, broken) => {
+    await expect(processVideo(request(), { ...dependencies(), ...broken })).rejects.toMatchObject({
+      stage,
+      kind: 'unexpected',
+      cause: { message: 'boom' },
+    })
+  })
+
+  it('분류된 오류는 종류를 유지한 채 단계가 붙는다', async () => {
+    await expect(
+      processVideo(request(), dependencies({ liveStatus: 'is_live' })),
+    ).rejects.toMatchObject({ kind: 'live-stream', stage: 'fetch-video-info' })
+  })
+
+  it('저장에 실패하면 저장 단계다', async () => {
+    const { resultPath } = await processVideo(request(), dependencies())
+    await mkdir(`${resultPath}.tmp`)
+
+    await expect(processVideo(request(), dependencies())).rejects.toMatchObject({
+      stage: 'save-result',
+    })
   })
 
   it('새 결과를 쓰지 못하면 이전 결과 JSON도 남지 않는다', async () => {

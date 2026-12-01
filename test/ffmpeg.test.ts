@@ -37,7 +37,7 @@ describe('ffmpeg WAV 변환', () => {
 
     await expect(failingWith({ code: 1, stderr })('a', 'b')).rejects.toMatchObject({
       kind: 'unexpected',
-      cause: stderr,
+      external: { tool: 'ffmpeg', exitCode: 1, stderr },
     })
   })
 })

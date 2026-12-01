@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { createReadStream } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
+import type { ExternalFailure } from './errors.js'
 
 export type RunCommand = (
   command: string,
@@ -42,4 +43,19 @@ export const runCommand: RunCommand = async (command, args, options) => {
 function isFileReadError(error: unknown): boolean {
   const { syscall } = error as { syscall?: unknown }
   return syscall === 'open' || syscall === 'read'
+}
+
+/** 실행 오류에서 종료 코드와 stderr를 뽑는다. */
+export function toExternalFailure(
+  tool: ExternalFailure['tool'],
+  args: string[],
+  error: unknown,
+): ExternalFailure {
+  const { code, stderr } = error as { code?: unknown; stderr?: unknown }
+  return {
+    tool,
+    args,
+    exitCode: typeof code === 'number' ? code : null,
+    stderr: typeof stderr === 'string' ? stderr.trim() : '',
+  }
 }

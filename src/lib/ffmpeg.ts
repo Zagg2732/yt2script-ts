@@ -1,6 +1,6 @@
 import { ProcessingError } from './errors.js'
 import type { ConvertToWav } from './process-video.js'
-import { type RunCommand, runCommand } from './run-command.js'
+import { type RunCommand, runCommand, toExternalFailure } from './run-command.js'
 
 export function createFfmpegWavConverter(run: RunCommand = runCommand): ConvertToWav {
   return async (audioPath, wavPath) => {
@@ -26,24 +26,24 @@ export function createFfmpegWavConverter(run: RunCommand = runCommand): ConvertT
     try {
       await run('ffmpeg', args)
     } catch (error) {
-      throw toProcessingError(error)
+      throw toProcessingError(error, args)
     }
   }
 }
 
-function toProcessingError(error: unknown): ProcessingError {
-  const failure = error as { code?: unknown; stderr?: unknown }
+function toProcessingError(error: unknown, args: string[]): ProcessingError {
+  const failure = error as { code?: unknown }
+  const external = toExternalFailure('ffmpeg', args, error)
   if (failure.code === 'ENOENT') {
     return new ProcessingError(
       'tool-missing',
       'ffmpeg를 찾을 수 없습니다. 설치한 뒤 다시 실행해 주세요.',
-      { cause: error },
+      { cause: error, external },
     )
   }
-  const stderr = typeof failure.stderr === 'string' ? failure.stderr.trim() : ''
   return new ProcessingError(
     'unexpected',
     '음성을 변환하지 못했습니다. 자세한 내용은 에러 로그를 확인해 주세요.',
-    { cause: stderr || error },
+    { cause: external.stderr || error, external },
   )
 }

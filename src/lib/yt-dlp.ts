@@ -1,7 +1,7 @@
 import { resolve } from 'node:path'
 import { ProcessingError } from './errors.js'
 import type { DownloadAudio, FetchVideoInfo, LiveStatus, VideoInfo } from './process-video.js'
-import { type RunCommand, runCommand } from './run-command.js'
+import { type RunCommand, runCommand, toExternalFailure } from './run-command.js'
 import { videoUrl } from './video-link.js'
 
 const LIVE_STATUSES: readonly LiveStatus[] = [
@@ -51,7 +51,7 @@ export function createYtDlpVideoInfoFetcher(run: RunCommand = runCommand): Fetch
     try {
       ;({ stdout } = await run('yt-dlp', args))
     } catch (error) {
-      throw toProcessingError(error, '영상 정보를 가져오지 못했습니다.')
+      throw toProcessingError(error, args, '영상 정보를 가져오지 못했습니다.')
     }
     return parseVideoInfo(stdout)
   }
@@ -73,14 +73,21 @@ export function createYtDlpAudioDownloader(run: RunCommand = runCommand): Downlo
       videoUrl(videoId),
     ]
     let stdout: string
+    let stderr: string | undefined
     try {
-      ;({ stdout } = await run('yt-dlp', args, { cwd: folder }))
+      ;({ stdout, stderr } = await run('yt-dlp', args, { cwd: folder }))
     } catch (error) {
-      throw toProcessingError(error, '음성을 내려받지 못했습니다.')
+      throw toProcessingError(error, args, '음성을 내려받지 못했습니다.')
     }
     const savedPath = stdout.trim()
     if (!savedPath) {
-      throw new ProcessingError('unexpected', 'yt-dlp가 내려받은 음성 파일을 알려주지 않았습니다.')
+      throw new ProcessingError(
+        'unexpected',
+        'yt-dlp가 내려받은 음성 파일을 알려주지 않았습니다.',
+        {
+          external: { tool: 'yt-dlp', args, exitCode: 0, stderr: stderr?.trim() ?? '' },
+        },
+      )
     }
     return resolve(folder, savedPath)
   }
@@ -109,19 +116,25 @@ function parseVideoInfo(stdout: string): VideoInfo {
   return { title: data.title, liveStatus }
 }
 
-function toProcessingError(error: unknown, fallbackMessage: string): ProcessingError {
-  const failure = error as { code?: unknown; stderr?: unknown }
+function toProcessingError(
+  error: unknown,
+  args: string[],
+  fallbackMessage: string,
+): ProcessingError {
+  const failure = error as { code?: unknown }
+  const external = toExternalFailure('yt-dlp', args, error)
   if (failure.code === 'ENOENT') {
     return new ProcessingError(
       'tool-missing',
       'yt-dlp를 찾을 수 없습니다. 설치한 뒤 다시 실행해 주세요.',
       {
         cause: error,
+        external,
       },
     )
   }
-  const stderr = typeof failure.stderr === 'string' ? failure.stderr.trim() : ''
-  const options = { cause: stderr || error }
+  const { stderr } = external
+  const options = { cause: stderr || error, external }
   if (UPCOMING_MESSAGES.some((pattern) => pattern.test(stderr))) {
     return new ProcessingError(
       'live-stream',
