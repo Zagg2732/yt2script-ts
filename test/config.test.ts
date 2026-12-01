@@ -23,7 +23,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true })
 })
 
-const DEFAULTS = { retries: 2, contextLength: 32768 }
+const DEFAULTS = { retries: 2, contextLength: 98304 }
 
 describe('요약 설정 (.env)', () => {
   it('.env가 없으면 기본값이다', async () => {

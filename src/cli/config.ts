@@ -13,7 +13,7 @@ const RETRIES = { name: 'YT2SCRIPT_SUMMARY_RETRIES', fallback: 2, min: 0, max: 5
 
 const CONTEXT_LENGTH = {
   name: 'YT2SCRIPT_SUMMARY_CONTEXT_LENGTH',
-  fallback: 32768,
+  fallback: 98304,
   min: 2048, // Ollama는 context를 최소 2048로 올려서 적재하는것 확인
   max: Number.MAX_SAFE_INTEGER,
 }
