@@ -1,6 +1,6 @@
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { ProcessingError } from './errors.js'
+import { type FailureKind, ProcessingError } from './errors.js'
 import { parseLanguage } from './language.js'
 import { findWhisperModel, type WhisperModelName } from './models.js'
 import { dateFolderName, folderName, localIsoString } from './output-names.js'
@@ -56,22 +56,33 @@ export interface ProcessRequest {
   language?: string | undefined
 }
 
-export interface ResultDocument {
+interface ResultHeader {
   formatVersion: 1
-  status: 'success' | 'partial' | 'failed'
   video: { id: string; title: string; url: string }
   processedAt: string
   models: { whisper: WhisperModelName }
+}
+
+export interface SuccessResult extends ResultHeader {
+  status: 'success'
   transcript: TranscriptDocument
 }
+
+export interface FailedResult extends ResultHeader {
+  status: 'failed'
+  failure: { kind: FailureKind; message: string }
+}
+
+export type ResultDocument = SuccessResult | FailedResult
 
 export interface TranscriptDocument extends Transcript {
   source: 'whisper'
   model: WhisperModelName
 }
 
+/** 성공했을 때의 결과. 실패하면 결과 JSON에 기록한 뒤 오류를 던진다. */
 export interface ProcessOutcome {
-  result: ResultDocument
+  result: SuccessResult
   resultPath: string
 }
 
@@ -110,34 +121,54 @@ export async function processVideo(
   const resultPath = join(folder, `result-${model.abbreviation}.json`)
   await mkdir(folder, { recursive: true })
   await rm(resultPath, { force: true })
-  const audioPath = await dependencies.downloadAudio(videoId, folder)
-  // 원본이 audio.wav여도 덮어쓰거나 지우지 않도록 다른 이름을 쓴다.
-  const wavPath = join(folder, 'transcription.wav')
-  let transcript: TranscriptDocument
-  try {
-    await dependencies.convertToWav(audioPath, wavPath)
-    const transcribed = await dependencies.transcribe(wavPath, model.name, language)
-    transcript = { source: 'whisper', model: model.name, ...transcribed }
-  } finally {
-    await rm(wavPath, { force: true })
-  }
 
-  const transcriptPath = join(folder, `transcript-${model.abbreviation}`)
-  await writeAtomically(`${transcriptPath}.json`, toJson(transcript))
-  await writeAtomically(`${transcriptPath}.txt`, toTimestampedText(transcript.segments))
-
-  // 결과 JSON은 완료 표시이므로 다른 파일을 모두 쓴 뒤 마지막에 저장한다.
-  const result: ResultDocument = {
+  const header: ResultHeader = {
     formatVersion: 1,
-    status: 'success',
     video: { id: videoId, title: info.title, url: videoUrl(videoId) },
     processedAt: localIsoString(startedAt),
     models: { whisper: model.name },
-    transcript,
   }
-  await writeAtomically(resultPath, toJson(result))
+  try {
+    const transcript = await createTranscript(videoId, folder, model.name, language, dependencies)
+    const transcriptPath = join(folder, `transcript-${model.abbreviation}`)
+    await writeAtomically(`${transcriptPath}.json`, toJson(transcript))
+    await writeAtomically(`${transcriptPath}.txt`, toTimestampedText(transcript.segments))
 
-  return { result, resultPath }
+    // 결과 JSON은 처리가 끝났다는 표시이므로 다른 파일을 모두 쓴 뒤 마지막에 저장한다.
+    const result: SuccessResult = { ...header, status: 'success', transcript }
+    await writeAtomically(resultPath, toJson(result))
+    return { result, resultPath }
+  } catch (error) {
+    const failed: FailedResult = { ...header, status: 'failed', failure: toFailure(error) }
+    // 기록까지 실패하면(디스크 부족 등) 원래 오류를 알리는 쪽이 낫다.
+    await writeAtomically(resultPath, toJson(failed)).catch(() => {})
+    throw error
+  }
+}
+
+async function createTranscript(
+  videoId: VideoId,
+  folder: string,
+  model: WhisperModelName,
+  language: string | undefined,
+  dependencies: Dependencies,
+): Promise<TranscriptDocument> {
+  const audioPath = await dependencies.downloadAudio(videoId, folder)
+  // 원본이 audio.wav여도 덮어쓰거나 지우지 않도록 다른 이름을 쓴다.
+  const wavPath = join(folder, 'transcription.wav')
+  try {
+    await dependencies.convertToWav(audioPath, wavPath)
+    const transcribed = await dependencies.transcribe(wavPath, model, language)
+    return { source: 'whisper', model, ...transcribed }
+  } finally {
+    await rm(wavPath, { force: true })
+  }
+}
+
+function toFailure(error: unknown): FailedResult['failure'] {
+  return error instanceof ProcessingError
+    ? { kind: error.kind, message: error.message }
+    : { kind: 'unexpected', message: '예상하지 못한 오류가 발생했습니다.' }
 }
 
 function toJson(value: unknown): string {

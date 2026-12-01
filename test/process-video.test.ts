@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   type Dependencies,
+  ProcessingError,
   type ProcessRequest,
   processVideo,
   type VideoInfo,
@@ -53,6 +54,10 @@ function request(overrides: Partial<ProcessRequest> = {}): ProcessRequest {
     outputDir,
     ...overrides,
   }
+}
+
+async function readResult(path: string): Promise<unknown> {
+  return JSON.parse(await readFile(path, 'utf8'))
 }
 
 describe('processVideo', () => {
@@ -127,7 +132,7 @@ describe('processVideo', () => {
     expect(await readFile(join(dirname(resultPath), 'audio.wav'), 'utf8')).toBe('original')
   })
 
-  it('변환에 실패하면 만들다 만 WAV를 지우고 결과 JSON을 남기지 않는다', async () => {
+  it('변환에 실패하면 만들다 만 WAV를 지우고 실패로 기록한다', async () => {
     const { resultPath } = await processVideo(request(), dependencies())
     const failing: Dependencies = {
       ...dependencies(),
@@ -139,12 +144,11 @@ describe('processVideo', () => {
 
     await expect(processVideo(request(), failing)).rejects.toThrow('broken audio')
 
-    const files = await readdir(dirname(resultPath))
-    expect(files).not.toContain('transcription.wav')
-    expect(files).not.toContain('result-small.json')
+    expect(await readdir(dirname(resultPath))).not.toContain('transcription.wav')
+    expect(await readResult(resultPath)).toMatchObject({ status: 'failed' })
   })
 
-  it('음성을 내려받지 못하면 실패하고 이전 결과 JSON도 남지 않는다', async () => {
+  it('음성을 내려받지 못하면 이전 성공 결과를 실패 기록으로 바꾼다', async () => {
     const { resultPath } = await processVideo(request(), dependencies())
     const failing: Dependencies = {
       ...dependencies(),
@@ -155,7 +159,14 @@ describe('processVideo', () => {
 
     await expect(processVideo(request(), failing)).rejects.toThrow('network down')
 
-    await expect(readFile(resultPath, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await readResult(resultPath)).toEqual({
+      formatVersion: 1,
+      status: 'failed',
+      video: { id: ID, title: '유튜브 영상', url: `https://www.youtube.com/watch?v=${ID}` },
+      processedAt: expect.stringContaining('2026-11-30T09:05:07'),
+      models: { whisper: 'small' },
+      failure: { kind: 'unexpected', message: '예상하지 못한 오류가 발생했습니다.' },
+    })
   })
 
   it('저장 폴더가 없으면 만든다', async () => {
@@ -292,20 +303,26 @@ describe('processVideo', () => {
     expect(await read('result-large.json')).toContain('큰 모델')
   })
 
-  it('전사에 실패하면 WAV를 지우고 결과 JSON을 남기지 않는다', async () => {
-    const { resultPath } = await processVideo(request(), dependencies())
+  it('전사에 실패하면 WAV를 지우고 종류와 이유를 결과 JSON에 기록한다', async () => {
     const failing: Dependencies = {
       ...dependencies(),
       transcribe: async () => {
-        throw new Error('gpu lost')
+        throw new ProcessingError('transcription-failed', '전사에 실패했습니다.', {
+          cause: 'CUDA out of memory',
+        })
       },
     }
 
-    await expect(processVideo(request(), failing)).rejects.toThrow('gpu lost')
+    await expect(processVideo(request(), failing)).rejects.toMatchObject({
+      kind: 'transcription-failed',
+    })
 
-    const files = await readdir(dirname(resultPath))
-    expect(files).not.toContain('transcription.wav')
-    expect(files).not.toContain('result-small.json')
+    const folder = join(outputDir, '20261130', `${ID}_유튜브_영상`)
+    expect(await readdir(folder)).toEqual(['audio.webm', 'result-small.json'])
+    expect(await readResult(join(folder, 'result-small.json'))).toMatchObject({
+      status: 'failed',
+      failure: { kind: 'transcription-failed', message: '전사에 실패했습니다.' },
+    })
   })
 
   it('언어 코드 형식이 잘못되면 아무것도 만들지 않는다', async () => {
