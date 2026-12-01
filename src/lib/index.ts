@@ -51,6 +51,7 @@ export {
   type VideoInfo,
 } from './process-video.js'
 export type { RunCommand } from './run-command.js'
+export { readSavedVideo, type SavedVideo } from './saved-video.js'
 export {
   type SummarizeOutcome,
   type SummarizeProgress,
