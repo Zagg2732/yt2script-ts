@@ -65,6 +65,27 @@ describe('yt-dlp 출력 해석', () => {
     })
   })
 
+  it('경고 문구로는 분류하지 않고, 경고도 원문에 남긴다', async () => {
+    const stderr = [
+      'WARNING: [youtube] Some formats have been skipped. The player client has been removed.',
+      'WARNING: [youtube] Premieres in the manifest could not be parsed',
+      'ERROR: unable to download video data: HTTP Error 403: Forbidden',
+    ].join('\n')
+
+    await expect(failingWith({ code: 1, stderr })(id)).rejects.toMatchObject({
+      kind: 'unexpected',
+      external: { stderr },
+    })
+  })
+
+  it('경고가 섞여 있어도 오류 줄로 분류한다', async () => {
+    const stderr = `WARNING: something\n${await fixture('members-only.stderr.txt')}`
+
+    await expect(failingWith({ code: 1, stderr })(id)).rejects.toMatchObject({
+      kind: 'video-unavailable',
+    })
+  })
+
   it('모르는 오류는 볼 수 없는 영상으로 단정하지 않고 원본을 남긴다', async () => {
     const stderr = 'ERROR: 알 수 없는 오류가 발생했습니다.'
 

@@ -34,7 +34,6 @@ const UPCOMING_MESSAGES = [/live event will begin/i, /premieres in/i]
 const COMMON_ARGS = [
   '--ignore-config',
   '--no-playlist',
-  '--no-warnings',
   '--encoding',
   'utf-8',
   '--js-runtimes',
@@ -135,14 +134,18 @@ function toProcessingError(
   }
   const { stderr } = external
   const options = { cause: stderr || error, external }
-  if (UPCOMING_MESSAGES.some((pattern) => pattern.test(stderr))) {
+  // 경고에 든 문구로 영상을 잘못 분류하지 않도록 ERROR 줄만 본다.
+  const errors = stderr.split('\n').filter((line) => line.startsWith('ERROR:'))
+  const matches = (patterns: RegExp[]) =>
+    errors.some((line) => patterns.some((pattern) => pattern.test(line)))
+  if (matches(UPCOMING_MESSAGES)) {
     return new ProcessingError(
       'live-stream',
       '아직 시작하지 않은 생방송이나 최초 공개 영상은 처리할 수 없습니다.',
       options,
     )
   }
-  if (UNAVAILABLE_MESSAGES.some((pattern) => pattern.test(stderr))) {
+  if (matches(UNAVAILABLE_MESSAGES)) {
     return new ProcessingError('video-unavailable', UNAVAILABLE, options)
   }
   return new ProcessingError(
