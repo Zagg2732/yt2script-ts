@@ -10,11 +10,11 @@ YouTube 링크 → 음성 내려받기 → WAV 변환 → 전사(whisper.cpp) �
 
 ## 확인한 환경
 
-| 환경                                       | 상태                     |
-| ------------------------------------------ | ------------------------ |
-| Windows 11, NVIDIA RTX 5070 Ti (16GB)      | 통과                     |
-| macOS (MacBook M4 Pro, 24GB)               | 통과                     |
-| Linux/WSL                                  | 통과  |
+| 환경                                  | 상태 |
+| ------------------------------------- | ---- |
+| Windows 11, NVIDIA RTX 5070 Ti (16GB) | 통과 |
+| macOS (MacBook M4 Pro, 24GB)          | 통과 |
+| Linux/WSL                             | 통과 |
 
 GitHub Actions에서는 Windows, macOS, Linux의 자동 테스트만 돌립니다.
 
@@ -202,6 +202,7 @@ yt2script run "https://www.youtube.com/watch?v=<영상ID>" --whisper-model large
 ### 요약만 다시: `sum`
 
 저장된 대본으로 AI요약을 다시 합니다.
+
 ```bash
 yt2script sum
 ```
@@ -233,10 +234,10 @@ yt2script sum "output/<날짜>/<영상ID>_<제목>" --summary-model gemma4:12b
 
 저장소 루트에 `.env`를 만들면 기본값을 바꿀 수 있습니다([.env.example](.env.example)). 같은 이름의 환경 변수가 있으면 그 값이 우선합니다.
 
-| 이름                                | 기본값  | 설명                                              |
-| ----------------------------------- | ------- | ------------------------------------------------- |
-| `YT2SCRIPT_SUMMARY_CONTEXT_LENGTH`  | `98304` | 요약 모델의 context 길이(2048 이상)               |
-| `YT2SCRIPT_SUMMARY_RETRIES`         | `2`     | 요약 응답의 형식이 틀렸을 때 다시 요청하는 횟수(0~5) |
+| 이름                               | 기본값  | 설명                                                 |
+| ---------------------------------- | ------- | ---------------------------------------------------- |
+| `YT2SCRIPT_SUMMARY_CONTEXT_LENGTH` | `98304` | 요약 모델의 context 길이(2048 이상)                  |
+| `YT2SCRIPT_SUMMARY_RETRIES`        | `2`     | 요약 응답의 형식이 틀렸을 때 다시 요청하는 횟수(0~5) |
 
 context가 클수록 긴 대본이 들어가지만 GPU 메모리를 더 씁니다.
 
