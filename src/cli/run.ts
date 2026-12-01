@@ -109,10 +109,9 @@ export async function runCli(argv: string[], environment: CliEnvironment): Promi
   }
 }
 
-function readArguments(argv: string[]): Arguments {
-  let parsed
+function parseOptions(argv: string[]) {
   try {
-    parsed = parseArgs({
+    return parseArgs({
       args: argv,
       allowPositionals: true,
       options: {
@@ -135,7 +134,10 @@ function readArguments(argv: string[]): Arguments {
       cause: error,
     })
   }
-  const { values, positionals } = parsed
+}
+
+function readArguments(argv: string[]): Arguments {
+  const { values, positionals } = parseOptions(argv)
   const [command, link, ...rest] = positionals
   if (values.help) {
     return {
@@ -211,7 +213,9 @@ function requireModel(name: string): WhisperModelName {
 
 function askModel(environment: CliEnvironment): Promise<WhisperModelName> {
   environment.print('Whisper 모델:')
-  WHISPER_MODELS.forEach((model, index) => environment.print(`  ${index + 1}) ${model.name}`))
+  WHISPER_MODELS.forEach((model, index) => {
+    environment.print(`  ${index + 1}) ${model.name}`)
+  })
   return askUntilValid(environment, '번호 또는 이름: ', (answer) =>
     requireModel(WHISPER_MODELS[Number(answer) - 1]?.name ?? answer),
   )
