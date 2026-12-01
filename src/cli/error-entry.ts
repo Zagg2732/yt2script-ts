@@ -22,6 +22,19 @@ export function toErrorEntry(error: unknown, request: Record<string, unknown>) {
       detail,
     },
     external,
-    stack: origin instanceof Error ? origin.stack : String(origin),
+    stack: origin instanceof Error ? readablePaths(origin.stack) : String(origin),
   }
+}
+
+/** Node는 stack의 파일 위치를 URL로 적어 한글이 %EA%B8%B0처럼 보인다. 그 줄만 되돌린다. */
+function readablePaths(stack: string | undefined): string | undefined {
+  return stack?.replace(/^.*file:\/\/.*$/gm, (line) =>
+    line.replace(/(%[0-9A-F]{2})+/gi, (encoded) => {
+      try {
+        return decodeURIComponent(encoded)
+      } catch {
+        return encoded
+      }
+    }),
+  )
 }

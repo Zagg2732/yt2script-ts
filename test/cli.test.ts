@@ -204,6 +204,24 @@ describe('yt2script run', () => {
     expect(entry.stack).toContain('TypeError: bug here')
   })
 
+  it('stack의 파일 위치에 든 한글은 읽을 수 있게 남긴다', async () => {
+    const error = new Error('bug')
+    error.stack = [
+      'Error: 100%25 가 아닌 %EA%B8%B0 문구는 그대로',
+      '    at run (file:///C:/%EA%B8%B0%EB%B3%B8%20%ED%8F%B4%EB%8D%94/a.js:1:2)',
+      '    at bad (file:///C:/%E0%A4/b.js:3:4)',
+    ].join('\n')
+
+    await runCli(['run', LINK, '-w', 'small'], failingWith('transcribe', error))
+
+    const [entry] = await errorEntries()
+    expect(entry.stack.split('\n')).toEqual([
+      'Error: 100%25 가 아닌 %EA%B8%B0 문구는 그대로',
+      '    at run (file:///C:/기본 폴더/a.js:1:2)',
+      '    at bad (file:///C:/%E0%A4/b.js:3:4)',
+    ])
+  })
+
   it('우리가 붙인 설명은 handled.detail에 남긴다', async () => {
     const error = new ProcessingError('transcription-failed', '전사에 실패했습니다.', {
       cause: '출력의 구간 형식이 다릅니다.',
