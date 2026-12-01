@@ -35,6 +35,7 @@ export {
   type VideoInfo,
 } from './process-video.js'
 export type { RunCommand } from './run-command.js'
+export { type ParsedSummary, parseSummary, SUMMARY_JSON_SCHEMA, type Summary } from './summary.js'
 export { parseVideoLink, type VideoId, videoUrl } from './video-link.js'
 export { createWhisperModelCheck, createWhisperTranscriber } from './whisper.js'
 export { createYtDlpAudioDownloader, createYtDlpVideoInfoFetcher } from './yt-dlp.js'
