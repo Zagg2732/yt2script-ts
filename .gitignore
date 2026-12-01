@@ -17,3 +17,7 @@ AGENTS.md
 CLAUDE.md
 CONTEXT.md
 docs/agents/
+
+# 사람이 정하는 설정과 프로그램이 기록하는 설정 (.env.example은 올린다)
+.env
+config.json
