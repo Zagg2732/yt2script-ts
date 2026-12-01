@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -19,6 +19,12 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
+async function downloadAudio(_videoId: string, folder: string): Promise<string> {
+  const path = join(folder, 'audio.webm')
+  await writeFile(path, 'audio')
+  return path
+}
+
 function environment(overrides: Partial<CliEnvironment> = {}): CliEnvironment {
   return {
     interactive: false,
@@ -29,6 +35,7 @@ function environment(overrides: Partial<CliEnvironment> = {}): CliEnvironment {
     printError: (line) => printed.push(line),
     dependencies: {
       fetchVideoInfo: async () => ({ title: '제목', liveStatus: 'not_live' }),
+      downloadAudio,
       now: () => new Date(2026, 10, 30, 12, 0, 0),
     },
     defaultOutputDir: join(root, 'output'),
@@ -53,7 +60,7 @@ describe('yt2script run', () => {
     )
 
     expect(code).toBe(0)
-    expect(await readdir(folder('output'))).toEqual(['result-small.json'])
+    expect(await readdir(folder('output'))).toEqual(['audio.webm', 'result-small.json'])
     expect(await log('app.log')).toContain('run-succeeded')
     await expect(log('error.log')).rejects.toMatchObject({ code: 'ENOENT' })
   })
@@ -61,14 +68,14 @@ describe('yt2script run', () => {
   it('--output으로 저장 위치를 바꾼다', async () => {
     await runCli(['run', LINK, '-w', 'tiny', '-o', join(root, 'elsewhere')], environment())
 
-    expect(await readdir(folder('elsewhere'))).toEqual(['result-tiny.json'])
+    expect(await readdir(folder('elsewhere'))).toEqual(['audio.webm', 'result-tiny.json'])
   })
 
   it('빠진 값을 묻고, 잘못 답하면 다시 묻고, 바로 실행하는 명령을 알려준다', async () => {
     const code = await runCli(['run'], answering('아무거나', LINK, 'huge', '3', ''))
 
     expect(code).toBe(0)
-    expect(await readdir(folder('output'))).toEqual(['result-small.json'])
+    expect(await readdir(folder('output'))).toEqual(['audio.webm', 'result-small.json'])
     for (const model of WHISPER_MODELS) {
       expect(output()).toContain(model.name)
     }
@@ -84,7 +91,7 @@ describe('yt2script run', () => {
 
     await runCli(['run', LINK], answering('base', `"${chosen}"`))
 
-    expect(await readdir(folder('내 폴더'))).toEqual(['result-base.json'])
+    expect(await readdir(folder('내 폴더'))).toEqual(['audio.webm', 'result-base.json'])
     expect(output()).toContain(`--whisper-model base --output "${chosen}"`)
   })
 
@@ -112,6 +119,7 @@ describe('yt2script run', () => {
   it('에러 로그는 도구의 원본 메시지를 담고 쌓인다', async () => {
     const failing = environment({
       dependencies: {
+        downloadAudio,
         fetchVideoInfo: async () => {
           throw new ProcessingError('video-unavailable', '볼 수 없는 영상입니다.', {
             cause: 'ERROR: gone',

@@ -1,6 +1,11 @@
 import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { createYtDlpVideoInfoFetcher, parseVideoLink } from '../src/lib/index.js'
+import {
+  createYtDlpAudioDownloader,
+  createYtDlpVideoInfoFetcher,
+  parseVideoLink,
+} from '../src/lib/index.js'
 
 const id = parseVideoLink('https://youtu.be/Mfr8_YSO4U4')
 const fixture = (name: string) => readFile(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
@@ -53,5 +58,32 @@ describe('yt-dlp 출력 해석', () => {
       kind: 'unexpected',
       cause: stderr,
     })
+  })
+})
+
+describe('yt-dlp 음성 내려받기', () => {
+  it('영상 폴더에서 실행하고 내려받은 파일 경로를 돌려준다', async () => {
+    let ranIn: string | undefined
+    const downloadAudio = createYtDlpAudioDownloader(async (_command, _args, options) => {
+      ranIn = options?.cwd
+      return { stdout: 'audio.webm\n' }
+    })
+
+    expect(await downloadAudio(id, 'video-folder')).toBe(resolve('video-folder', 'audio.webm'))
+    expect(ranIn).toBe('video-folder')
+  })
+
+  it('받은 파일을 알 수 없으면 실패한다', async () => {
+    const downloadAudio = createYtDlpAudioDownloader(async () => ({ stdout: '\n' }))
+
+    await expect(downloadAudio(id, 'video-folder')).rejects.toMatchObject({ kind: 'unexpected' })
+  })
+
+  it('내려받기 오류도 종류를 구분한다', async () => {
+    const downloadAudio = createYtDlpAudioDownloader(async () => {
+      throw Object.assign(new Error('command failed'), { code: 'ENOENT' })
+    })
+
+    await expect(downloadAudio(id, 'video-folder')).rejects.toMatchObject({ kind: 'tool-missing' })
   })
 })

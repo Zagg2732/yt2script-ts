@@ -8,6 +8,7 @@ export {
 export { localIsoString } from './output-names.js'
 export {
   type Dependencies,
+  type DownloadAudio,
   type FetchVideoInfo,
   type LiveStatus,
   type ProcessOutcome,
@@ -17,4 +18,8 @@ export {
   type VideoInfo,
 } from './process-video.js'
 export { parseVideoLink, type VideoId, videoUrl } from './video-link.js'
-export { createYtDlpVideoInfoFetcher, type RunCommand } from './yt-dlp.js'
+export {
+  createYtDlpAudioDownloader,
+  createYtDlpVideoInfoFetcher,
+  type RunCommand,
+} from './yt-dlp.js'

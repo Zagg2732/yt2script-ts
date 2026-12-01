@@ -76,7 +76,7 @@ export async function runCli(argv: string[], environment: CliEnvironment): Promi
       event: 'run-started',
       ...attempted,
     })
-    print('영상 정보를 가져오는 중입니다...')
+    print('영상 정보를 확인하고 음성을 내려받는 중입니다...')
 
     const { resultPath } = await processVideo(request, dependencies)
     await log('app.log', {

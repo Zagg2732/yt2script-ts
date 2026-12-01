@@ -14,8 +14,12 @@ export interface VideoInfo {
 
 export type FetchVideoInfo = (videoId: VideoId) => Promise<VideoInfo>
 
+/** 원본 음성을 folder에 새로 내려받고 그 파일 경로를 돌려준다. */
+export type DownloadAudio = (videoId: VideoId, folder: string) => Promise<string>
+
 export interface Dependencies {
   fetchVideoInfo: FetchVideoInfo
+  downloadAudio: DownloadAudio
   now: () => Date
 }
 
@@ -71,6 +75,7 @@ export async function processVideo(
   const resultPath = join(folder, `result-${model.abbreviation}.json`)
   await mkdir(folder, { recursive: true })
   await rm(resultPath, { force: true })
+  await dependencies.downloadAudio(videoId, folder)
 
   const result: ResultDocument = {
     formatVersion: 1,

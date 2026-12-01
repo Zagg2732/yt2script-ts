@@ -22,8 +22,17 @@ afterEach(async () => {
 const NOW = new Date(2026, 10, 30, 9, 5, 7)
 const ID = 'jNQXAC9IVRw'
 
+function downloading(content: string): Dependencies['downloadAudio'] {
+  return async (_videoId, folder) => {
+    const path = join(folder, 'audio.webm')
+    await writeFile(path, content)
+    return path
+  }
+}
+
 function dependencies(info: Partial<VideoInfo> = {}): Dependencies {
   return {
+    downloadAudio: downloading('audio'),
     fetchVideoInfo: async () => ({ title: '유튜브 영상', liveStatus: 'not_live', ...info }),
     now: () => NOW,
   }
@@ -50,7 +59,31 @@ describe('processVideo', () => {
       video: { id: ID, title: '유튜브 영상', url: `https://www.youtube.com/watch?v=${ID}` },
       processedAt: expect.stringMatching(/^2026-11-30T09:05:07[+-]\d{2}:\d{2}$/),
     })
-    expect(await readdir(dirname(resultPath))).toEqual(['result-small.json'])
+    expect(await readdir(dirname(resultPath))).toEqual(['audio.webm', 'result-small.json'])
+  })
+
+  it('다시 실행하면 음성도 새로 받는다', async () => {
+    await processVideo(request(), { ...dependencies(), downloadAudio: downloading('first') })
+    const { resultPath } = await processVideo(request(), {
+      ...dependencies(),
+      downloadAudio: downloading('second'),
+    })
+
+    expect(await readFile(join(dirname(resultPath), 'audio.webm'), 'utf8')).toBe('second')
+  })
+
+  it('음성을 내려받지 못하면 실패하고 이전 결과 JSON도 남지 않는다', async () => {
+    const { resultPath } = await processVideo(request(), dependencies())
+    const failing: Dependencies = {
+      ...dependencies(),
+      downloadAudio: async () => {
+        throw new Error('network down')
+      },
+    }
+
+    await expect(processVideo(request(), failing)).rejects.toThrow('network down')
+
+    await expect(readFile(resultPath, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('저장 폴더가 없으면 만든다', async () => {

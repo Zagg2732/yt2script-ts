@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createInterface, type Interface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
-import { createYtDlpVideoInfoFetcher } from '../lib/index.js'
+import { createYtDlpAudioDownloader, createYtDlpVideoInfoFetcher } from '../lib/index.js'
 import { runCli } from './run.js'
 
 const projectPath = (name: string) => fileURLToPath(new URL(`../../${name}`, import.meta.url))
@@ -29,7 +29,11 @@ process.exitCode = await runCli(process.argv.slice(2), {
   ask,
   print: (line) => console.log(line),
   printError: (line) => console.error(line),
-  dependencies: { fetchVideoInfo: createYtDlpVideoInfoFetcher(), now: () => new Date() },
+  dependencies: {
+    fetchVideoInfo: createYtDlpVideoInfoFetcher(),
+    downloadAudio: createYtDlpAudioDownloader(),
+    now: () => new Date(),
+  },
   defaultOutputDir: projectPath('output'),
   logsDir: projectPath('logs'),
 })
