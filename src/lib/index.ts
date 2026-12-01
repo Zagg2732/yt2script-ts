@@ -19,6 +19,7 @@ export {
   type ResultDocument,
   type Transcribe,
   type Transcript,
+  type TranscriptDocument,
   type TranscriptSegment,
   type VideoInfo,
 } from './process-video.js'

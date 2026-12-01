@@ -39,6 +39,7 @@ export interface Dependencies {
   fetchVideoInfo: FetchVideoInfo
   downloadAudio: DownloadAudio
   convertToWav: ConvertToWav
+  transcribe: Transcribe
   now: () => Date
 }
 
@@ -53,6 +54,13 @@ export interface ResultDocument {
   status: 'success' | 'partial' | 'failed'
   video: { id: string; title: string; url: string }
   processedAt: string
+  models: { whisper: WhisperModelName }
+  transcript: TranscriptDocument
+}
+
+export interface TranscriptDocument extends Transcript {
+  source: 'whisper'
+  model: WhisperModelName
 }
 
 export interface ProcessOutcome {
@@ -97,21 +105,46 @@ export async function processVideo(
   const audioPath = await dependencies.downloadAudio(videoId, folder)
   // 원본이 audio.wav여도 덮어쓰거나 지우지 않도록 다른 이름을 쓴다.
   const wavPath = join(folder, 'transcription.wav')
+  let transcript: TranscriptDocument
   try {
     await dependencies.convertToWav(audioPath, wavPath)
+    const transcribed = await dependencies.transcribe(wavPath, model.name)
+    transcript = { source: 'whisper', model: model.name, ...transcribed }
   } finally {
     await rm(wavPath, { force: true })
   }
 
+  const transcriptPath = join(folder, `transcript-${model.abbreviation}`)
+  await writeAtomically(`${transcriptPath}.json`, toJson(transcript))
+  await writeAtomically(`${transcriptPath}.txt`, toTimestampedText(transcript.segments))
+
+  // 결과 JSON은 완료 표시이므로 다른 파일을 모두 쓴 뒤 마지막에 저장한다.
   const result: ResultDocument = {
     formatVersion: 1,
     status: 'success',
     video: { id: videoId, title: info.title, url: videoUrl(videoId) },
     processedAt: localIsoString(startedAt),
+    models: { whisper: model.name },
+    transcript,
   }
-  await writeAtomically(resultPath, `${JSON.stringify(result, null, 2)}\n`)
+  await writeAtomically(resultPath, toJson(result))
 
   return { result, resultPath }
+}
+
+function toJson(value: unknown): string {
+  return `${JSON.stringify(value, null, 2)}\n`
+}
+
+function toTimestampedText(segments: TranscriptSegment[]): string {
+  return segments.map(({ start, text }) => `[${toClock(start)}] ${text}\n`).join('')
+}
+
+function toClock(seconds: number): string {
+  const whole = Math.floor(seconds)
+  return [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60]
+    .map((part) => String(part).padStart(2, '0'))
+    .join(':')
 }
 
 async function writeAtomically(path: string, content: string): Promise<void> {

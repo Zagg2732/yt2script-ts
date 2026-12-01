@@ -34,6 +34,13 @@ function dependencies(info: Partial<VideoInfo> = {}): Dependencies {
   return {
     downloadAudio: downloading('audio'),
     convertToWav: async (_audioPath, wavPath) => writeFile(wavPath, 'wav'),
+    transcribe: async () => ({
+      language: 'ko',
+      segments: [
+        { start: 0, end: 2.5, text: '첫 문장' },
+        { start: 3725.9, end: 3730, text: '한 시간 뒤 문장' },
+      ],
+    }),
     fetchVideoInfo: async () => ({ title: '유튜브 영상', liveStatus: 'not_live', ...info }),
     now: () => NOW,
   }
@@ -59,8 +66,23 @@ describe('processVideo', () => {
       status: 'success',
       video: { id: ID, title: '유튜브 영상', url: `https://www.youtube.com/watch?v=${ID}` },
       processedAt: expect.stringMatching(/^2026-11-30T09:05:07[+-]\d{2}:\d{2}$/),
+      models: { whisper: 'small' },
+      transcript: {
+        source: 'whisper',
+        model: 'small',
+        language: 'ko',
+        segments: [
+          { start: 0, end: 2.5, text: '첫 문장' },
+          { start: 3725.9, end: 3730, text: '한 시간 뒤 문장' },
+        ],
+      },
     })
-    expect(await readdir(dirname(resultPath))).toEqual(['audio.webm', 'result-small.json'])
+    expect(await readdir(dirname(resultPath))).toEqual([
+      'audio.webm',
+      'result-small.json',
+      'transcript-small.json',
+      'transcript-small.txt',
+    ])
   })
 
   it('다시 실행하면 음성도 새로 받는다', async () => {
@@ -84,7 +106,12 @@ describe('processVideo', () => {
     })
 
     expect(converted).toBe('audio')
-    expect(await readdir(dirname(resultPath))).toEqual(['audio.webm', 'result-small.json'])
+    expect(await readdir(dirname(resultPath))).toEqual([
+      'audio.webm',
+      'result-small.json',
+      'transcript-small.json',
+      'transcript-small.txt',
+    ])
   })
 
   it('원본이 WAV여도 지우지 않는다', async () => {
@@ -112,7 +139,9 @@ describe('processVideo', () => {
 
     await expect(processVideo(request(), failing)).rejects.toThrow('broken audio')
 
-    expect(await readdir(dirname(resultPath))).toEqual(['audio.webm'])
+    const files = await readdir(dirname(resultPath))
+    expect(files).not.toContain('transcription.wav')
+    expect(files).not.toContain('result-small.json')
   })
 
   it('음성을 내려받지 못하면 실패하고 이전 결과 JSON도 남지 않는다', async () => {
@@ -220,6 +249,63 @@ describe('processVideo', () => {
     })
 
     expect(await readFile(resultPath, 'utf8')).toContain('T23:00:00')
+  })
+
+  it('대본을 시각이 붙은 txt와 출처가 있는 json으로 저장한다', async () => {
+    const { result, resultPath } = await processVideo(request(), dependencies())
+    const folder = dirname(resultPath)
+
+    expect(await readFile(join(folder, 'transcript-small.txt'), 'utf8')).toBe(
+      '[00:00:00] 첫 문장\n[01:02:05] 한 시간 뒤 문장\n',
+    )
+    expect(JSON.parse(await readFile(join(folder, 'transcript-small.json'), 'utf8'))).toEqual(
+      result.transcript,
+    )
+  })
+
+  it('변환한 WAV를 요청한 모델로 전사한다', async () => {
+    let received: string[] = []
+    await processVideo(request({ whisperModel: 'large-v3' }), {
+      ...dependencies(),
+      transcribe: async (wavPath, model) => {
+        received = [await readFile(wavPath, 'utf8'), model]
+        return { language: 'ko', segments: [] }
+      },
+    })
+
+    expect(received).toEqual(['wav', 'large-v3'])
+  })
+
+  it('모델이 다르면 대본과 결과 JSON이 따로 남고, 같으면 덮어쓴다', async () => {
+    const saying = (text: string): Dependencies => ({
+      ...dependencies(),
+      transcribe: async () => ({ language: 'ko', segments: [{ start: 0, end: 1, text }] }),
+    })
+
+    await processVideo(request(), saying('처음'))
+    await processVideo(request({ whisperModel: 'large-v3' }), saying('큰 모델'))
+    const { resultPath } = await processVideo(request(), saying('다시'))
+    const read = (name: string) => readFile(join(dirname(resultPath), name), 'utf8')
+
+    expect(await read('transcript-small.txt')).toBe('[00:00:00] 다시\n')
+    expect(await read('transcript-large.txt')).toBe('[00:00:00] 큰 모델\n')
+    expect(await read('result-large.json')).toContain('큰 모델')
+  })
+
+  it('전사에 실패하면 WAV를 지우고 결과 JSON을 남기지 않는다', async () => {
+    const { resultPath } = await processVideo(request(), dependencies())
+    const failing: Dependencies = {
+      ...dependencies(),
+      transcribe: async () => {
+        throw new Error('gpu lost')
+      },
+    }
+
+    await expect(processVideo(request(), failing)).rejects.toThrow('gpu lost')
+
+    const files = await readdir(dirname(resultPath))
+    expect(files).not.toContain('transcription.wav')
+    expect(files).not.toContain('result-small.json')
   })
 
   it('새 결과를 쓰지 못하면 이전 결과 JSON도 남지 않는다', async () => {
