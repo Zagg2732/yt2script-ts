@@ -1,8 +1,13 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { type Dependencies, processVideo, readSavedVideo } from '../src/lib/index.js'
+import {
+  type Dependencies,
+  listSavedVideos,
+  processVideo,
+  readSavedVideo,
+} from '../src/lib/index.js'
 
 let folder: string
 
@@ -134,5 +139,57 @@ describe('readSavedVideo', () => {
       kind: 'invalid-input',
       message: expect.stringContaining(message),
     })
+  })
+})
+
+describe('listSavedVideos', () => {
+  /** folder를 output으로 보고, 그 아래에 날짜와 영상 폴더를 만든다. */
+  async function video(date: string, name: string, files: Record<string, unknown>) {
+    const path = join(folder, date, name)
+    await mkdir(path, { recursive: true })
+    for (const [file, content] of Object.entries(files)) {
+      await writeFile(join(path, file), JSON.stringify(content))
+    }
+    return path
+  }
+
+  const saved = (title: string, processedAt: string) => ({
+    'transcript-large.json': transcript('large-v3'),
+    'result-large.json': result({ video: { ...VIDEO, title }, processedAt }),
+  })
+
+  it('날짜와 영상을 최신부터 돌려준다', async () => {
+    await video('20261130', 'old', saved('어제', '2026-11-30T09:00:00+09:00'))
+    const early = await video('20261201', 'a', saved('아침', '2026-12-01T09:00:00+09:00'))
+    const late = await video('20261201', 'b', {
+      ...saved('저녁', '2026-12-01T21:00:00+09:00'),
+      'transcript-tiny.json': transcript('tiny'),
+      'summary-large-gemma4_12b.json': {},
+    })
+
+    const dates = await listSavedVideos(folder)
+
+    expect(dates.map((item) => item.date)).toEqual(['20261201', '20261130'])
+    expect(dates[0]?.videos).toEqual([
+      { folder: late, title: '저녁', whisperModels: ['tiny', 'large-v3'], hasSummary: true },
+      { folder: early, title: '아침', whisperModels: ['large-v3'], hasSummary: false },
+    ])
+  })
+
+  it('요약을 다시 할 수 없는 폴더와 빈 날짜는 뺀다', async () => {
+    await video('20261201', '결과 없음', { 'transcript-large.json': transcript('large-v3') })
+    await video('20261201', '대본 없음', { 'result-large.json': result() })
+    await video('20261201', '버전 다름', {
+      'transcript-large.json': transcript('large-v3'),
+      'result-large.json': result({ formatVersion: 2 }),
+    })
+    await video('메모', '날짜 아님', saved('제목', '2026-12-01T09:00:00+09:00'))
+    await save('20261130', '폴더가 아닌 파일')
+
+    await expect(listSavedVideos(folder)).resolves.toEqual([])
+  })
+
+  it('output 폴더가 없으면 빈 목록이다', async () => {
+    await expect(listSavedVideos(join(folder, '없음'))).resolves.toEqual([])
   })
 })

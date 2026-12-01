@@ -3,13 +3,15 @@ import { parseArgs } from 'node:util'
 import {
   type Dependencies,
   findWhisperModel,
+  listSavedVideos,
   ProcessingError,
   type ProcessRequest,
   parseLanguage,
   parseVideoLink,
   processVideo,
   readSavedVideo,
-  type SavedVideo,
+  type SavedDate,
+  type SavedVideoEntry,
   type SummaryOptions,
   summarizeSaved,
   videoUrl,
@@ -61,8 +63,8 @@ const USAGE = `사용법:
   yt2script run <영상링크> --whisper-model <이름> [--summary-model <이름> | --no-summary]
                 [--language <코드>] [--output <폴더>]
   yt2script run                     하나씩 물어봅니다
-  yt2script sum <영상폴더> [--summary-model <이름>] [--whisper-model <이름>]
-                                    저장된 대본으로 요약만 다시 합니다
+  yt2script sum [<영상폴더>] [--summary-model <이름>] [--whisper-model <이름>]
+                                    저장된 대본으로 요약만 다시 합니다 (폴더를 생략하면 목록에서 고름)
 
 옵션:
   -w, --whisper-model <이름>        ${MODEL_NAMES}
@@ -319,8 +321,7 @@ async function completeSummarizeRequest(args: Arguments, environment: CliEnviron
     throw new ProcessingError('invalid-input', `영상 폴더를 지정해 주세요.\n${USAGE}`)
   }
   // 요약 모델을 묻기 전에 폴더와 대본부터 확인한다.
-  const saved =
-    args.folder === undefined ? await askFolder(environment) : await readSavedVideo(args.folder)
+  const saved = await readSavedVideo(args.folder ?? (await chooseVideoFolder(environment)))
   const plan = await planSummary(args, args.folder !== undefined, '', environment)
   const models = saved.transcripts.map((transcript) => transcript.model)
   const whisperModel = await chooseTranscript(models, givenModel, environment)
@@ -337,26 +338,51 @@ async function completeSummarizeRequest(args: Arguments, environment: CliEnviron
   return { folder: saved.folder, whisperModel, summary }
 }
 
-async function askFolder(environment: CliEnvironment): Promise<SavedVideo> {
+/** 기본 저장 위치의 영상을 날짜, 영상 순서로 고른다. */
+async function chooseVideoFolder(environment: CliEnvironment): Promise<string> {
+  const dates = await listSavedVideos(environment.defaultOutputDir)
+  if (dates.length === 0) {
+    throw new ProcessingError(
+      'invalid-input',
+      `요약할 영상이 없습니다: ${environment.defaultOutputDir}
+다른 곳에 저장했다면 폴더를 직접 지정해 주세요: yt2script sum <영상폴더>`,
+    )
+  }
   for (;;) {
-    let path = unquote(await askOnce(environment, '영상 폴더: '))
-    // macOS와 Linux 터미널은 끌어다 놓은 경로의 공백과 괄호 앞에 \를 붙인다.
-    if (environment.platform !== 'win32') {
-      path = path.replace(/\\(.)/g, '$1')
-    }
-    // 빈 답은 현재 폴더로 해석되므로 받지 않는다.
-    if (path === '') {
-      continue
-    }
-    try {
-      return await readSavedVideo(path)
-    } catch (error) {
-      if (!(error instanceof ProcessingError)) {
-        throw error
-      }
-      environment.printError(error.message)
+    const date = await chooseDate(dates, environment)
+    environment.print('\n영상 (0 = 뒤로):')
+    date.videos.forEach((video, index) => {
+      environment.print(`  ${index + 1}) ${describeVideo(video)}`)
+    })
+    const video = await askUntilValid(environment, '번호: ', (answer) =>
+      answer === '0' ? null : pickNumbered(date.videos, answer),
+    )
+    if (video) {
+      return video.folder
     }
   }
+}
+
+function chooseDate(dates: SavedDate[], environment: CliEnvironment): Promise<SavedDate> {
+  environment.print('\n날짜:')
+  dates.forEach(({ date, videos }, index) => {
+    const label = `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}`
+    environment.print(`  ${index + 1}) ${label} (영상 ${videos.length}개)`)
+  })
+  return askUntilValid(environment, '번호: ', (answer) => pickNumbered(dates, answer))
+}
+
+function describeVideo({ title, whisperModels, hasSummary }: SavedVideoEntry): string {
+  const models = whisperModels.map((name) => findWhisperModel(name)?.abbreviation).join(', ')
+  return `${title}  ${models} · ${hasSummary ? '요약 있음' : '요약 없음'}`
+}
+
+function pickNumbered<T>(items: T[], answer: string): T {
+  const item = items[Number(answer) - 1]
+  if (item === undefined) {
+    throw new ProcessingError('invalid-input', `목록의 번호를 입력해 주세요: ${answer}`)
+  }
+  return item
 }
 
 async function chooseTranscript(

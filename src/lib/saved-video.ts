@@ -31,6 +31,90 @@ const RESULT = z.object({
 })
 type Result = z.infer<typeof RESULT> & { name: string }
 
+export interface SavedDate {
+  /** 날짜 폴더 이름 YYYYMMDD */
+  date: string
+  videos: SavedVideoEntry[]
+}
+
+/** 목록에서 고를 때 보여주는 내용 */
+export interface SavedVideoEntry {
+  folder: string
+  title: string
+  whisperModels: WhisperModelName[]
+  hasSummary: boolean
+}
+
+const DATE_NAME = /^\d{8}$/
+
+/** outputDir에서 요약을 다시 할 수 있는 영상을 날짜별로, 최신부터 돌려준다. */
+export async function listSavedVideos(outputDir: string): Promise<SavedDate[]> {
+  const dates: SavedDate[] = []
+  const names = (await subfolders(resolve(outputDir))).filter((name) => DATE_NAME.test(name))
+  for (const date of names.sort().reverse()) {
+    const dateFolder = resolve(outputDir, date)
+    const found = []
+    for (const name of await subfolders(dateFolder)) {
+      const entry = await readEntry(join(dateFolder, name))
+      if (entry) {
+        found.push(entry)
+      }
+    }
+    if (found.length > 0) {
+      found.sort((a, b) => b.processedAt.localeCompare(a.processedAt))
+      dates.push({ date, videos: found.map(({ processedAt, ...entry }) => entry) })
+    }
+  }
+  return dates
+}
+
+async function subfolders(path: string): Promise<string[]> {
+  try {
+    const entries = await readdir(path, { withFileTypes: true })
+    return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return []
+    }
+    throw error
+  }
+}
+
+/** 대본이나 읽을 수 있는 결과 JSON이 없으면 undefined. 대본 내용은 고른 뒤에 읽는다. */
+async function readEntry(
+  folder: string,
+): Promise<(SavedVideoEntry & { processedAt: string }) | undefined> {
+  const names = await readdir(folder)
+  const whisperModels = WHISPER_MODELS.filter(({ abbreviation }) =>
+    names.includes(`transcript-${abbreviation}.json`),
+  ).map((model) => model.name)
+  if (whisperModels.length === 0) {
+    return undefined
+  }
+  let results: Result[]
+  try {
+    results = await readResults(
+      folder,
+      names.filter((name) => RESULT_NAME.test(name)),
+    )
+  } catch (error) {
+    if (error instanceof ProcessingError) {
+      return undefined
+    }
+    throw error
+  }
+  const [latest] = results.sort((a, b) => b.processedAt.localeCompare(a.processedAt))
+  return latest
+    ? {
+        folder,
+        title: latest.video.title,
+        whisperModels,
+        hasSummary: names.some((name) => name.startsWith('summary-') && name.endsWith('.json')),
+        processedAt: latest.processedAt,
+      }
+    : undefined
+}
+
 export async function readSavedVideo(path: string): Promise<SavedVideo> {
   const folder = resolve(path)
   let names: string[]
