@@ -34,6 +34,15 @@ describe('하위 프로세스의 stdin 입력', () => {
     await expect(node('process.exit(3)', path)).rejects.toMatchObject({ code: 3 })
   })
 
+  it('프로세스가 입력을 다 읽지 않고 성공해도 출력을 돌려준다', async () => {
+    const path = join(dir, 'big.bin')
+    await writeFile(path, Buffer.alloc(8 * 1024 * 1024))
+
+    const { stderr } = await node("process.stderr.write('bye')", path)
+
+    expect(stderr).toBe('bye')
+  })
+
   it('입력 파일이 없으면 프로세스가 성공해도 실패한다', async () => {
     await expect(node('process.stdin.resume()', join(dir, 'missing'))).rejects.toMatchObject({
       code: 'ENOENT',

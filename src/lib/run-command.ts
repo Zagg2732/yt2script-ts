@@ -32,8 +32,14 @@ export const runCommand: RunCommand = async (command, args, options) => {
   if (ran.status === 'rejected') {
     throw ran.reason
   }
-  if (fed.status === 'rejected') {
+  // 입력을 다 읽지 않고 성공한 프로세스는 실패가 아니다. 파일을 열거나 읽지 못한 오류만 알린다.
+  if (fed.status === 'rejected' && isFileReadError(fed.reason)) {
     throw fed.reason
   }
   return ran.value
+}
+
+function isFileReadError(error: unknown): boolean {
+  const { syscall } = error as { syscall?: unknown }
+  return syscall === 'open' || syscall === 'read'
 }
