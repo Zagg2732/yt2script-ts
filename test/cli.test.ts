@@ -33,6 +33,11 @@ function environment(overrides: Partial<CliEnvironment> = {}): CliEnvironment {
     },
     print: (line) => printed.push(line),
     printError: (line) => printed.push(line),
+    updateLine: (line) => {
+      if (line !== undefined) {
+        printed.push(line)
+      }
+    },
     dependencies: {
       checkModel: async () => {},
       fetchVideoInfo: async () => ({ title: '제목', liveStatus: 'not_live' }),
@@ -541,6 +546,48 @@ describe('진행 상황', () => {
       '✓ 전사용 변환 (3초)',
       '✓ 전사 (3초)',
     ])
+  })
+
+  it('내려받는 동안 값이 바뀔 때만 한 줄을 갱신하고, 끝나면 지운다', async () => {
+    const lines: (string | undefined)[] = []
+    const env = ticking(true, {
+      downloadAudio: async (videoId, folder, onProgress) => {
+        for (const progress of [
+          { percent: 10 },
+          { percent: 10 },
+          { percent: 55 },
+          { bytes: 2.5e6 },
+        ]) {
+          onProgress?.(progress)
+        }
+        return downloadAudio(videoId, folder)
+      },
+    })
+
+    await transcriptOnly(['run', LINK, '-w', 'small'], {
+      ...env,
+      updateLine: (line) => lines.push(line),
+    })
+
+    expect(lines.slice(2, 8)).toEqual([
+      '  음성 내려받기 중…',
+      '  음성 내려받기 중… 10%',
+      '  음성 내려받기 중… 55%',
+      '  음성 내려받기 중… 2.5MB',
+      undefined,
+      '  전사용 변환 중…',
+    ])
+  })
+
+  it('터미널이 아니면 갱신하는 줄을 쓰지 않는다', async () => {
+    const lines: unknown[] = []
+
+    await transcriptOnly(['run', LINK, '-w', 'small'], {
+      ...ticking(false),
+      updateLine: (line) => lines.push(line),
+    })
+
+    expect(lines).toEqual([])
   })
 
   it('터미널에서는 시작할 때도 알린다', async () => {

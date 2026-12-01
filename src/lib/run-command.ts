@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createReadStream } from 'node:fs'
+import { createInterface } from 'node:readline'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import type { ExternalFailure } from './errors.js'
@@ -7,7 +8,13 @@ import type { ExternalFailure } from './errors.js'
 export type RunCommand = (
   command: string,
   args: string[],
-  options?: { cwd?: string; stdinPath?: string },
+  options?: {
+    cwd?: string
+    stdinPath?: string
+    /** 진행 상황을 보여줄 수 있게 실행 중에 줄마다 알린다. */
+    onStdoutLine?: (line: string) => void
+    onStderrLine?: (line: string) => void
+  },
 ) => Promise<{ stdout: string; stderr?: string }>
 
 const execFileAsync = promisify(execFile)
@@ -20,6 +27,12 @@ export const runCommand: RunCommand = async (command, args, options) => {
     maxBuffer: MAX_OUTPUT_BYTES,
     windowsHide: true,
   })
+  if (options?.onStdoutLine && running.child.stdout) {
+    createInterface({ input: running.child.stdout }).on('line', options.onStdoutLine)
+  }
+  if (options?.onStderrLine && running.child.stderr) {
+    createInterface({ input: running.child.stderr }).on('line', options.onStderrLine)
+  }
   const { stdin } = running.child
   if (options?.stdinPath === undefined || !stdin) {
     return running

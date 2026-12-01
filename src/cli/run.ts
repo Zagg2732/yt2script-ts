@@ -26,6 +26,7 @@ export interface CliEnvironment {
   ask: (question: string) => Promise<string | undefined>
   print: (line: string) => void
   printError: (line: string) => void
+  updateLine: (line: string | undefined) => void
   dependencies: Dependencies
   defaultOutputDir: string
   logsDir: string
@@ -110,6 +111,7 @@ export async function runCli(argv: string[], environment: CliEnvironment): Promi
     const onProgress = progressPrinter({
       interactive: environment.interactive,
       print,
+      updateLine: environment.updateLine,
       now: dependencies.now,
     })
 

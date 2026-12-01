@@ -43,6 +43,32 @@ describe('하위 프로세스의 stdin 입력', () => {
     expect(stderr).toBe('bye')
   })
 
+  it('실행 중의 stdout을 줄 단위로도 알린다', async () => {
+    const lines: string[] = []
+
+    const { stdout } = await runCommand(
+      process.execPath,
+      ['-e', "process.stdout.write('a 1\\nb 2\\n')"],
+      { onStdoutLine: (line) => lines.push(line) },
+    )
+
+    expect(lines).toEqual(['a 1', 'b 2'])
+    expect(stdout).toBe('a 1\nb 2\n')
+  })
+
+  it('실행 중의 stderr를 줄 단위로도 알린다', async () => {
+    const lines: string[] = []
+
+    const { stderr } = await runCommand(
+      process.execPath,
+      ['-e', "process.stderr.write('x 10%\\nx 20%\\n')"],
+      { onStderrLine: (line) => lines.push(line) },
+    )
+
+    expect(lines).toEqual(['x 10%', 'x 20%'])
+    expect(stderr).toBe('x 10%\nx 20%\n')
+  })
+
   it('입력 파일이 없으면 프로세스가 성공해도 실패한다', async () => {
     await expect(node('process.stdin.resume()', join(dir, 'missing'))).rejects.toMatchObject({
       code: 'ENOENT',

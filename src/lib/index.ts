@@ -40,6 +40,7 @@ export {
   type ProgressEvent,
   processVideo,
   type ResultDocument,
+  type StageProgress,
   type SuccessResult,
   type SummaryDocument,
   type SummaryOptions,
@@ -50,7 +51,12 @@ export {
   type VideoInfo,
 } from './process-video.js'
 export type { RunCommand } from './run-command.js'
-export { type SummarizeOutcome, type SummarizeRequest, summarize } from './summarize.js'
+export {
+  type SummarizeOutcome,
+  type SummarizeProgress,
+  type SummarizeRequest,
+  summarize,
+} from './summarize.js'
 export { type ParsedSummary, parseSummary, SUMMARY_JSON_SCHEMA, type Summary } from './summary.js'
 export { summaryPrompt } from './summary-prompt.js'
 export { parseVideoLink, type VideoId, videoUrl } from './video-link.js'

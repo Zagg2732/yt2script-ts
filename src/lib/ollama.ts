@@ -33,7 +33,7 @@ export function createOllamaModelCheck(options: OllamaOptions = {}): CheckSummar
 }
 
 export function createOllamaGenerator(options: OllamaOptions = {}): GenerateAnswer {
-  return async ({ model, prompt, schema, contextLength }) => {
+  return async ({ model, prompt, schema, contextLength, onToken }) => {
     const args = [`model=${model}`, `num_ctx=${contextLength}`]
     const response = await request(options, '/api/chat', args, {
       model,
@@ -46,7 +46,7 @@ export function createOllamaGenerator(options: OllamaOptions = {}): GenerateAnsw
       truncate: false,
       options: { num_ctx: contextLength, temperature: 0.2 },
     })
-    return readAnswer(response, args)
+    return readAnswer(response, args, onToken)
   }
 }
 
@@ -90,33 +90,53 @@ function httpError(status: number, text: string, args: string[]): ProcessingErro
   return failed(options)
 }
 
-/** 한 줄에 JSON 하나인 스트림에서 답을 이어 붙인다. */
-async function readAnswer(response: Response, args: string[]): Promise<string> {
+/** 한 줄에 JSON 하나인 스트림에서 답을 받는 대로 이어 붙인다. */
+async function readAnswer(
+  response: Response,
+  args: string[],
+  onToken: ((count: number) => void) | undefined,
+): Promise<string> {
   let answer = ''
+  let tokens = 0
   let doneReason: unknown
+  /** 실패했을 때 로그에 남길 응답의 끝부분 */
   let received = ''
-  try {
-    received = await response.text()
-    for (const line of received.split('\n')) {
-      if (!line.trim()) {
-        continue
-      }
-      const chunk = JSON.parse(line) as {
-        message?: { content?: string }
-        done?: boolean
-        done_reason?: string
-        error?: string
-      }
-      if (chunk.error) {
-        throw new Error(chunk.error)
-      }
-      answer += chunk.message?.content ?? ''
-      if (chunk.done) {
-        doneReason = chunk.done_reason
-      }
+
+  const consume = (line: string) => {
+    if (!line.trim()) {
+      return
     }
+    received = `${received}${line}\n`.slice(-2000)
+    const chunk = JSON.parse(line) as {
+      message?: { content?: string }
+      done?: boolean
+      done_reason?: string
+      error?: string
+    }
+    if (chunk.error) {
+      throw new Error(chunk.error)
+    }
+    if (chunk.message?.content) {
+      answer += chunk.message.content
+      onToken?.(++tokens)
+    }
+    if (chunk.done) {
+      doneReason = chunk.done_reason
+    }
+  }
+
+  try {
+    const decoder = new TextDecoder()
+    let buffer = ''
+    for await (const bytes of response.body ?? []) {
+      buffer += decoder.decode(bytes, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+      lines.forEach(consume)
+    }
+    consume(buffer + decoder.decode())
   } catch (error) {
-    throw failed({ cause: error, external: external(args, response.status, received.slice(-2000)) })
+    throw failed({ cause: error, external: external(args, response.status, received) })
   }
   if (doneReason !== 'stop') {
     // length면 답이 context 한도에서 끊긴 것이다. 같은 요청을 다시 해도 같다.

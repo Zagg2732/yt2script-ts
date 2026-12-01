@@ -86,6 +86,32 @@ describe('summarize', () => {
     expect(received).toHaveLength(calls)
   })
 
+  it('시도와 생성한 조각 수를 알리고, 다시 요청할 때만 이유를 알린다', async () => {
+    const events: unknown[] = []
+    const answers = ['{"oneLine":""}', '여전히 틀림']
+    const generate = async (given: GenerateRequest) => {
+      given.onToken?.(7)
+      return answers.shift() ?? ''
+    }
+
+    await expect(
+      summarize(request(1), generate, (event) => events.push(event)),
+    ).rejects.toMatchObject({ kind: 'summary-failed' })
+
+    expect(events).toEqual([
+      { type: 'generating', attempt: 1, attempts: 2, tokens: 0 },
+      { type: 'generating', attempt: 1, attempts: 2, tokens: 7 },
+      {
+        type: 'rejected',
+        attempt: 1,
+        attempts: 2,
+        problems: expect.arrayContaining([expect.stringMatching(/^oneLine: /)]),
+      },
+      { type: 'generating', attempt: 2, attempts: 2, tokens: 0 },
+      { type: 'generating', attempt: 2, attempts: 2, tokens: 7 },
+    ])
+  })
+
   it('LLM 호출이 실패하면 다시 요청하지 않고 그 오류를 알린다', async () => {
     let calls = 0
     const generate = async () => {

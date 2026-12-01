@@ -572,8 +572,8 @@ Claude
   const recording = () => {
     const events: string[] = []
     const record = ({ stage, state }: { stage: string; state: string }) => {
-      // 저장 단계는 파일 묶음마다 반복되므로 순서 확인에서 뺀다.
-      if (stage !== 'save-result') {
+      // 시작과 끝만 본다. 저장 단계는 파일 묶음마다 반복되므로 뺀다.
+      if (stage !== 'save-result' && state !== 'running') {
         events.push(`${stage}:${state}`)
       }
     }
@@ -609,6 +609,68 @@ Claude
     await expect(processVideo(summarized(), failing, record)).rejects.toThrow()
 
     expect(events.slice(-2)).toEqual(['download-audio:started', 'download-audio:failed'])
+  })
+
+  it('내려받기의 진행을 그 단계의 알림으로 전한다', async () => {
+    const running: unknown[] = []
+    await processVideo(
+      request(),
+      {
+        ...dependencies(),
+        downloadAudio: async (videoId, folder, onProgress) => {
+          onProgress?.({ percent: 40, bytes: 400 })
+          return downloading('audio')(videoId, folder)
+        },
+      },
+      (event) => {
+        if (event.state === 'running') {
+          running.push(event)
+        }
+      },
+    )
+
+    expect(running).toEqual([
+      { stage: 'download-audio', state: 'running', percent: 40, bytes: 400 },
+    ])
+  })
+
+  it('전사의 %와 요약의 시도, 재요청을 각 단계의 알림으로 전한다', async () => {
+    const events: unknown[] = []
+    const answers = ['형식 아님', ANSWER]
+    await processVideo(
+      summarized(),
+      {
+        ...dependencies(),
+        transcribe: async (_wavPath, _model, _language, onProgress) => {
+          onProgress?.({ percent: 30 })
+          return { language: 'ko', segments: [{ start: 0, end: 1, text: '말' }] }
+        },
+        generate: async (given) => {
+          given.onToken?.(3)
+          return answers.shift() ?? ANSWER
+        },
+      },
+      (event) => {
+        if (event.state === 'running' || event.state === 'retry') {
+          events.push(event)
+        }
+      },
+    )
+
+    expect(events).toEqual([
+      { stage: 'transcribe', state: 'running', percent: 30 },
+      { stage: 'summarize', state: 'running', attempt: 1, attempts: 2, tokens: 0 },
+      { stage: 'summarize', state: 'running', attempt: 1, attempts: 2, tokens: 3 },
+      {
+        stage: 'summarize',
+        state: 'retry',
+        attempt: 1,
+        attempts: 2,
+        problems: ['답이 JSON이 아닙니다.'],
+      },
+      { stage: 'summarize', state: 'running', attempt: 2, attempts: 2, tokens: 0 },
+      { stage: 'summarize', state: 'running', attempt: 2, attempts: 2, tokens: 3 },
+    ])
   })
 
   it('요약을 요청하지 않으면 요약 단계가 없다', async () => {

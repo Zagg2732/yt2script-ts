@@ -146,6 +146,37 @@ describe('yt-dlp 음성 내려받기', () => {
     expect(ranIn).toBe('video-folder')
   })
 
+  it('진행 줄에서 비율과 받은 양을 알리고 저장 경로와 섞지 않는다', async () => {
+    // 진행 줄의 형식은 실제 yt-dlp가 progress-template으로 낸 것이다.
+    const lines = [
+      'YT2SCRIPT 1024 38400078 NA',
+      'YT2SCRIPT 19200039 38400078 NA',
+      'YT2SCRIPT 500 NA 1000.5',
+      'YT2SCRIPT 2000 NA 1000',
+      'YT2SCRIPT 700 NA NA',
+      'YT2SCRIPT NA NA NA',
+      'audio.webm',
+    ]
+    const received: unknown[] = []
+    const downloadAudio = createYtDlpAudioDownloader(async (_command, _args, options) => {
+      for (const line of lines) {
+        options?.onStdoutLine?.(line)
+      }
+      return { stdout: `${lines.join('\n')}\n` }
+    })
+
+    const path = await downloadAudio(id, 'video-folder', (progress) => received.push(progress))
+
+    expect(path).toBe(resolve('video-folder', 'audio.webm'))
+    expect(received).toEqual([
+      { bytes: 1024, percent: 0 },
+      { bytes: 19200039, percent: 50 },
+      { bytes: 500, percent: 49 },
+      { bytes: 2000, percent: 100 },
+      { bytes: 700 },
+    ])
+  })
+
   it('받은 파일을 알 수 없으면 실패한다', async () => {
     const downloadAudio = createYtDlpAudioDownloader(async () => ({ stdout: '\n' }))
 

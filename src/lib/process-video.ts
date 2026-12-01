@@ -10,7 +10,7 @@ import {
   localIsoString,
   toClock,
 } from './output-names.js'
-import { summarize } from './summarize.js'
+import { type RejectedProgress, summarize } from './summarize.js'
 import type { Summary } from './summary.js'
 import { summaryText } from './summary-text.js'
 import { parseVideoLink, type VideoId, videoUrl } from './video-link.js'
@@ -24,8 +24,23 @@ export interface VideoInfo {
 
 export type FetchVideoInfo = (videoId: VideoId) => Promise<VideoInfo>
 
+/** 진행 중인 단계의 값. 전체를 알 수 없으면 percent가 없다. */
+export interface StageProgress {
+  percent?: number
+  bytes?: number
+  /** 요약: 몇 번째 요청인지와 허용된 전체 횟수 */
+  attempt?: number
+  attempts?: number
+  /** 요약: 지금까지 생성한 조각 수. 토큰 수에 가깝다. */
+  tokens?: number
+}
+
 /** 원본 음성을 folder에 새로 내려받고 그 파일 경로를 돌려준다. */
-export type DownloadAudio = (videoId: VideoId, folder: string) => Promise<string>
+export type DownloadAudio = (
+  videoId: VideoId,
+  folder: string,
+  onProgress?: (progress: StageProgress) => void,
+) => Promise<string>
 
 /** audioPath의 음성을 전사용 WAV로 wavPath에 만든다. */
 export type ConvertToWav = (audioPath: string, wavPath: string) => Promise<void>
@@ -47,6 +62,7 @@ export type Transcribe = (
   wavPath: string,
   model: WhisperModelName,
   language?: string,
+  onProgress?: (progress: StageProgress) => void,
 ) => Promise<Transcript>
 
 /** 모델을 쓸 수 없으면 ProcessingError를 던진다. */
@@ -61,16 +77,19 @@ export interface GenerateRequest {
   /** 답이 따라야 하는 JSON schema */
   schema: object
   contextLength: number
+  /** 답을 생성하는 동안 지금까지의 조각 수를 알린다. */
+  onToken?: (count: number) => void
 }
 
 /** LLM에 한 번 요청하고 답 글자를 돌려준다. */
 export type GenerateAnswer = (request: GenerateRequest) => Promise<string>
 
-/** 처리 단계의 시작과 끝. 같은 단계가 여러 번 올 수 있다. */
-export interface ProgressEvent {
-  stage: Stage
-  state: 'started' | 'done' | 'failed'
-}
+/** 처리 단계의 시작, 진행, 끝. 같은 단계가 여러 번 올 수 있다. */
+export type ProgressEvent =
+  | { stage: Stage; state: 'started' | 'done' | 'failed' }
+  | ({ stage: Stage; state: 'running' } & StageProgress)
+  /** 형식 검사에 실패해 다시 요청한다. */
+  | { stage: Stage; state: 'retry'; attempt: number; attempts: number; problems: string[] }
 
 export type OnProgress = (event: ProgressEvent) => void
 
@@ -230,6 +249,7 @@ export async function processVideo(
       language,
       dependencies,
       step,
+      onProgress,
     )
     await step('save-result', async () => {
       const transcriptPath = join(folder, `transcript-${model.abbreviation}`)
@@ -251,7 +271,14 @@ export async function processVideo(
 
     let summary: SummaryDocument
     try {
-      summary = await createSummary(info.title, transcript, summaryOptions, dependencies, step)
+      summary = await createSummary(
+        info.title,
+        transcript,
+        summaryOptions,
+        dependencies,
+        step,
+        onProgress,
+      )
     } catch (error) {
       // 오래 걸린 대본을 잃지 않도록 실패가 아니라 일부 성공으로 남긴다.
       const summaryError = error as ProcessingError
@@ -290,14 +317,21 @@ async function createTranscript(
   language: string | undefined,
   dependencies: Dependencies,
   step: Step,
+  onProgress: OnProgress,
 ): Promise<TranscriptDocument> {
-  const audioPath = await step('download-audio', () => dependencies.downloadAudio(videoId, folder))
+  const audioPath = await step('download-audio', () =>
+    dependencies.downloadAudio(videoId, folder, (progress) =>
+      onProgress({ stage: 'download-audio', state: 'running', ...progress }),
+    ),
+  )
   // 원본이 audio.wav여도 덮어쓰거나 지우지 않도록 다른 이름을 쓴다.
   const wavPath = join(folder, 'transcription.wav')
   try {
     await step('convert-audio', () => dependencies.convertToWav(audioPath, wavPath))
     const transcribed = await step('transcribe', () =>
-      dependencies.transcribe(wavPath, model, language),
+      dependencies.transcribe(wavPath, model, language, (progress) =>
+        onProgress({ stage: 'transcribe', state: 'running', ...progress }),
+      ),
     )
     return { source: 'whisper', model, ...transcribed }
   } finally {
@@ -312,12 +346,22 @@ function createSummary(
   options: SummaryOptions,
   { generate }: Dependencies,
   step: Step,
+  onProgress: OnProgress,
 ): Promise<SummaryDocument> {
   return step('summarize', async () => {
     if (segments.length === 0) {
       throw new ProcessingError('summary-failed', '대본이 비어 있어 요약할 수 없습니다.')
     }
-    const { summary, attempts } = await summarize({ title, segments, ...options }, generate)
+    const { summary, attempts } = await summarize(
+      { title, segments, ...options },
+      generate,
+      ({ type, ...progress }) =>
+        onProgress(
+          type === 'generating'
+            ? { stage: 'summarize', state: 'running', ...progress }
+            : { stage: 'summarize', state: 'retry', ...(progress as RejectedProgress) },
+        ),
+    )
     return { model: options.model, attempts, ...summary }
   })
 }

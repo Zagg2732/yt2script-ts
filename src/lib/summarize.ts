@@ -15,6 +15,18 @@ export interface SummarizeRequest {
   retries: number
 }
 
+export interface RejectedProgress {
+  /** 방금 실패한 요청의 순번 */
+  attempt: number
+  attempts: number
+  problems: string[]
+}
+
+export type SummarizeProgress =
+  | { type: 'generating'; attempt: number; attempts: number; tokens: number }
+  /** 실패했고 다시 요청한다. 마지막 시도의 실패는 오류로 알린다. */
+  | ({ type: 'rejected' } & RejectedProgress)
+
 export interface SummarizeOutcome {
   summary: Summary
   /** 통과하기까지 요청한 횟수 */
@@ -28,6 +40,7 @@ export interface SummarizeOutcome {
 export async function summarize(
   request: SummarizeRequest,
   generate: GenerateAnswer,
+  onProgress: (progress: SummarizeProgress) => void = () => {},
 ): Promise<SummarizeOutcome> {
   const { title, segments, model, contextLength, retries } = request
   const original = summaryPrompt(title, segments)
@@ -35,14 +48,28 @@ export async function summarize(
   let prompt = original
   let answer = ''
 
-  for (let attempt = 1; attempt <= retries + 1; attempt++) {
-    answer = await generate({ model, prompt, schema: SUMMARY_JSON_SCHEMA, contextLength })
+  const attempts = retries + 1
+
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const generating = (tokens: number) =>
+      onProgress({ type: 'generating', attempt, attempts, tokens })
+    generating(0)
+    answer = await generate({
+      model,
+      prompt,
+      schema: SUMMARY_JSON_SCHEMA,
+      contextLength,
+      onToken: generating,
+    })
     const parsed = parseSummary(answer)
     if (parsed.ok) {
       return { summary: parsed.summary, attempts: attempt }
     }
     const problems = parsed.problems.slice(0, MAX_REPORTED_PROBLEMS)
     rejected.push(`${attempt}번째: ${problems.join(' / ')}`)
+    if (attempt < attempts) {
+      onProgress({ type: 'rejected', attempt, attempts, problems })
+    }
     // 이전 답은 보내지 않는다. context를 아껴 긴 대본이 넘치지 않게 한다.
     prompt = `${original}\n\n${retryNotice(problems)}`
   }

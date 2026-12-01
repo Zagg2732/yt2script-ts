@@ -84,6 +84,39 @@ describe('whisper.cpp 전사', () => {
     expect(args.join(' ')).toContain('-l en')
   })
 
+  // 진행 줄의 형식은 실제 whisper-cli --print-progress의 출력이다.
+  const PROGRESS = [
+    'whisper_print_progress_callback: progress =  10%',
+    'whisper_print_progress_callback: progress = 100%',
+  ]
+
+  it('진행 줄에서 %를 알린다', async () => {
+    const percents: unknown[] = []
+    let args: string[] = []
+    const run = producing((path) => copyFile(SAMPLE, path))
+    const transcribe = createWhisperTranscriber(modelsDir, async (command, given, options) => {
+      args = given
+      for (const line of ['main: processing', ...PROGRESS]) {
+        options?.onStderrLine?.(line)
+      }
+      return run(command, given, options)
+    })
+
+    await transcribe(WAV, 'large-v3', undefined, (progress) => percents.push(progress))
+
+    expect(args).toContain('--print-progress')
+    expect(percents).toEqual([{ percent: 10 }, { percent: 100 }])
+  })
+
+  it('실패했을 때 남기는 원문에서는 진행 줄을 뺀다', async () => {
+    const stderr = ['loading model', ...PROGRESS, 'CUDA out of memory'].join('\n')
+    const transcribe = createWhisperTranscriber(modelsDir, failingWith({ code: 1, stderr }))
+
+    await expect(transcribe(WAV, 'large-v3')).rejects.toMatchObject({
+      external: { stderr: 'loading model\nCUDA out of memory' },
+    })
+  })
+
   it('whisper.cpp가 모르는 언어 코드는 잘못된 입력이다', async () => {
     const transcribe = createWhisperTranscriber(modelsDir, async () => ({
       stdout: '',

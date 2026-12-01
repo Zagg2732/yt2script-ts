@@ -1,6 +1,12 @@
 import { resolve } from 'node:path'
 import { ProcessingError, type ProcessingErrorOptions, type UnavailableReason } from './errors.js'
-import type { DownloadAudio, FetchVideoInfo, LiveStatus, VideoInfo } from './process-video.js'
+import type {
+  DownloadAudio,
+  FetchVideoInfo,
+  LiveStatus,
+  StageProgress,
+  VideoInfo,
+} from './process-video.js'
 import { type RunCommand, runCommand, toExternalFailure } from './run-command.js'
 import { videoUrl } from './video-link.js'
 
@@ -53,6 +59,10 @@ const RESTRICTED_AVAILABILITY = new Map<string, UnavailableReason>([
 ])
 const UPCOMING_MESSAGES = [/live event will begin/i, /premieres in/i]
 
+/** 진행 줄을 저장 경로 줄과 구분하는 표시 */
+const PROGRESS_MARK = 'YT2SCRIPT'
+const PROGRESS_TEMPLATE = `download:${PROGRESS_MARK} %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s`
+
 const COMMON_ARGS = [
   '--ignore-config',
   '--no-playlist',
@@ -76,7 +86,7 @@ export function createYtDlpVideoInfoFetcher(run: RunCommand = runCommand): Fetch
 }
 
 export function createYtDlpAudioDownloader(run: RunCommand = runCommand): DownloadAudio {
-  return async (videoId, folder) => {
+  return async (videoId, folder, onProgress) => {
     // 폴더 이름의 제목에 든 %가 템플릿으로 해석되지 않도록, cwd를 쓰고 파일 이름만 넘긴다.
     const args = [
       ...COMMON_ARGS,
@@ -84,6 +94,10 @@ export function createYtDlpAudioDownloader(run: RunCommand = runCommand): Downlo
       'bestaudio/best',
       '--force-overwrites',
       '--no-continue',
+      '--newline',
+      '--progress',
+      '--progress-template',
+      PROGRESS_TEMPLATE,
       '--output',
       'audio.%(ext)s',
       '--print',
@@ -93,11 +107,23 @@ export function createYtDlpAudioDownloader(run: RunCommand = runCommand): Downlo
     let stdout: string
     let stderr: string | undefined
     try {
-      ;({ stdout, stderr } = await run('yt-dlp', args, { cwd: folder }))
+      ;({ stdout, stderr } = await run('yt-dlp', args, {
+        cwd: folder,
+        onStdoutLine: (line) => {
+          const progress = parseProgress(line)
+          if (progress) {
+            onProgress?.(progress)
+          }
+        },
+      }))
     } catch (error) {
       throw toProcessingError(error, args, '음성을 내려받지 못했습니다.')
     }
-    const savedPath = stdout.trim()
+    const savedPath = stdout
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith(PROGRESS_MARK))
+      .at(-1)
     if (!savedPath) {
       throw new ProcessingError(
         'unexpected',
@@ -109,6 +135,18 @@ export function createYtDlpAudioDownloader(run: RunCommand = runCommand): Downlo
     }
     return resolve(folder, savedPath)
   }
+}
+
+/** 진행 줄이면 받은 양과 비율을 돌려준다. 전체 크기를 모르면 yt-dlp는 NA를 낸다. */
+function parseProgress(line: string): StageProgress | undefined {
+  const [mark, downloaded, total, estimate] = line.trim().split(' ')
+  const bytes = Number(downloaded)
+  if (mark !== PROGRESS_MARK || !Number.isFinite(bytes)) {
+    return undefined
+  }
+  const size = [Number(total), Number(estimate)].find((value) => value > 0)
+  // 추정 크기는 실제보다 작을 수 있어 100을 넘기지 않는다.
+  return size ? { bytes, percent: Math.min(100, Math.floor((bytes / size) * 100)) } : { bytes }
 }
 
 function parseVideoInfo(stdout: string): VideoInfo {

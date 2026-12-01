@@ -37,6 +37,36 @@ describe('Ollama 요청', () => {
     expect(JSON.parse(answer)).toEqual({ color: '파란색' })
   })
 
+  it('받는 대로 조각 수를 알리고, 글자 중간에서 끊겨 와도 답이 깨지지 않는다', async () => {
+    const stream = [
+      '{"message":{"content":"{\\"a\\":"},"done":false}',
+      '{"message":{"content":"\\"한글\\"}"},"done":false}',
+      '{"message":{"content":""},"done":true,"done_reason":"stop"}',
+    ].join('\n')
+    const bytes = new TextEncoder().encode(stream)
+    // 7바이트씩 나눠 보내 줄과 한글의 중간에서 끊기게 한다.
+    const send: typeof fetch = async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            for (let at = 0; at < bytes.length; at += 7) {
+              controller.enqueue(bytes.slice(at, at + 7))
+            }
+            controller.close()
+          },
+        }),
+      )
+    const counts: number[] = []
+
+    const answer = await createOllamaGenerator({ fetch: send })({
+      ...request,
+      onToken: (count) => counts.push(count),
+    })
+
+    expect(JSON.parse(answer)).toEqual({ a: '한글' })
+    expect(counts).toEqual([1, 2])
+  })
+
   it('형식, context 길이를 지정하고 생각 모드와 입력 자르기를 끈다', async () => {
     const { sent, generate } = responding(
       '{"message":{"content":"{}"},"done":true,"done_reason":"stop"}',

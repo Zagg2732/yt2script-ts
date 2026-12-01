@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { clearLine, cursorTo } from 'node:readline'
 import { createInterface, type Interface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import {
@@ -38,6 +39,13 @@ process.exitCode = await runCli(process.argv.slice(2), {
   ask,
   print: (line) => console.log(line),
   printError: (line) => console.error(line),
+  updateLine: (line) => {
+    clearLine(process.stdout, 0)
+    cursorTo(process.stdout, 0)
+    if (line) {
+      process.stdout.write(line)
+    }
+  },
   dependencies: {
     checkModel: createWhisperModelCheck(projectPath('models')),
     fetchVideoInfo: createYtDlpVideoInfoFetcher(),

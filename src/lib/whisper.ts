@@ -8,6 +8,18 @@ import { type RunCommand, runCommand, toExternalFailure } from './run-command.js
 
 const MODEL_BASE_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main'
 
+/** --print-progress가 stderr에 내는 줄 */
+const PROGRESS_LINE = /whisper_print_progress_callback: progress =\s*(\d+)%/
+
+/** 진행 줄은 원인 추적에 쓸모가 없어 에러 로그에서 뺀다. */
+function withoutProgress(stderr: string): string {
+  return stderr
+    .split('\n')
+    .filter((line) => !PROGRESS_LINE.test(line))
+    .join('\n')
+    .trim()
+}
+
 export function createWhisperModelCheck(modelsDir: string): CheckModel {
   return async (model) => {
     const path = join(modelsDir, modelFileName(model))
@@ -33,7 +45,7 @@ export function createWhisperTranscriber(
   run: RunCommand = runCommand,
 ): Transcribe {
   const checkModel = createWhisperModelCheck(modelsDir)
-  return async (wavPath, model, language) => {
+  return async (wavPath, model, language, onProgress) => {
     const modelFile = modelFileName(model)
     await checkModel(model)
 
@@ -41,15 +53,36 @@ export function createWhisperTranscriber(
     // 모델 폴더를 cwd로 두고 WAV는 stdin으로 넣어, 인자를 모두 ASCII로 만든다.
     const outputName = `transcribe-${randomUUID()}`
     const outputPath = join(modelsDir, `${outputName}.json`)
-    const args = ['-m', modelFile, '-f', '-', '-l', language ?? 'auto', '-oj', '-of', outputName]
+    const args = [
+      '-m',
+      modelFile,
+      '-f',
+      '-',
+      '-l',
+      language ?? 'auto',
+      '--print-progress',
+      '-oj',
+      '-of',
+      outputName,
+    ]
     // 실행은 성공했지만 결과를 쓸 수 없을 때도 외부 응답을 남긴다.
     let ran: ExternalFailure | undefined
     try {
-      const { stderr } = await run('whisper-cli', args, { cwd: modelsDir, stdinPath: wavPath })
-      ran = { tool: 'whisper-cli', args, exitCode: 0, stderr: stderr?.trim() ?? '' }
+      const { stderr } = await run('whisper-cli', args, {
+        cwd: modelsDir,
+        stdinPath: wavPath,
+        onStderrLine: (line) => {
+          const percent = PROGRESS_LINE.exec(line)?.[1]
+          if (percent !== undefined) {
+            onProgress?.({ percent: Math.min(100, Number(percent)) })
+          }
+        },
+      })
+      ran = { tool: 'whisper-cli', args, exitCode: 0, stderr: withoutProgress(stderr ?? '') }
       return parseTranscript(await readOutput(outputPath, ran))
     } catch (error) {
-      throw toProcessingError(error, ran ?? toExternalFailure('whisper-cli', args, error))
+      const external = ran ?? toExternalFailure('whisper-cli', args, error)
+      throw toProcessingError(error, { ...external, stderr: withoutProgress(external.stderr) })
     } finally {
       await rm(outputPath, { force: true })
     }
