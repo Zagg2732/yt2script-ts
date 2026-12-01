@@ -3,6 +3,7 @@ import { createInterface, type Interface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import {
   createFfmpegWavConverter,
+  createOllamaGenerator,
   createWhisperModelCheck,
   createWhisperTranscriber,
   createYtDlpAudioDownloader,
@@ -41,6 +42,7 @@ process.exitCode = await runCli(process.argv.slice(2), {
     downloadAudio: createYtDlpAudioDownloader(),
     convertToWav: createFfmpegWavConverter(),
     transcribe: createWhisperTranscriber(projectPath('models')),
+    generate: createOllamaGenerator(),
     now: () => new Date(),
   },
   defaultOutputDir: projectPath('output'),

@@ -3,7 +3,16 @@ import { join, resolve } from 'node:path'
 import { type FailureKind, ProcessingError, type Stage } from './errors.js'
 import { parseLanguage } from './language.js'
 import { findWhisperModel, type WhisperModelName } from './models.js'
-import { dateFolderName, folderName, localIsoString, toClock } from './output-names.js'
+import {
+  dateFolderName,
+  fileNamePart,
+  folderName,
+  localIsoString,
+  toClock,
+} from './output-names.js'
+import { summarize } from './summarize.js'
+import type { Summary } from './summary.js'
+import { summaryText } from './summary-text.js'
 import { parseVideoLink, type VideoId, videoUrl } from './video-link.js'
 
 export type LiveStatus = 'not_live' | 'was_live' | 'is_live' | 'is_upcoming' | 'post_live'
@@ -60,6 +69,8 @@ export interface Dependencies {
   downloadAudio: DownloadAudio
   convertToWav: ConvertToWav
   transcribe: Transcribe
+  /** 요약을 요청하지 않으면 부르지 않는다. */
+  generate: GenerateAnswer
   now: () => Date
 }
 
@@ -69,18 +80,35 @@ export interface ProcessRequest {
   outputDir: string
   /** 언어 코드. 없으면 자동 감지한다. */
   language?: string | undefined
+  /** 없으면 대본만 만든다. */
+  summary?: SummaryOptions | undefined
+}
+
+export interface SummaryOptions {
+  model: string
+  contextLength: number
+  /** 형식 검사에 실패했을 때 다시 요청하는 횟수 */
+  retries: number
 }
 
 interface ResultHeader {
   formatVersion: 1
   video: { id: string; title: string; url: string }
   processedAt: string
-  models: { whisper: WhisperModelName }
+  models: { whisper: WhisperModelName; summary?: string }
 }
 
 export interface SuccessResult extends ResultHeader {
   status: 'success'
   transcript: TranscriptDocument
+  summary?: SummaryDocument
+}
+
+/** 대본은 만들었지만 요약에 실패한 결과 */
+export interface PartialResult extends ResultHeader {
+  status: 'partial'
+  transcript: TranscriptDocument
+  failure: { kind: FailureKind; message: string }
 }
 
 export interface FailedResult extends ResultHeader {
@@ -88,18 +116,26 @@ export interface FailedResult extends ResultHeader {
   failure: { kind: FailureKind; message: string }
 }
 
-export type ResultDocument = SuccessResult | FailedResult
+export type ResultDocument = SuccessResult | PartialResult | FailedResult
+
+export interface SummaryDocument extends Summary {
+  model: string
+  /** 형식 검사를 통과하기까지 요청한 횟수 */
+  attempts: number
+}
 
 export interface TranscriptDocument extends Transcript {
   source: 'whisper'
   model: WhisperModelName
 }
 
-/** 성공했을 때의 결과. 실패하면 결과 JSON에 기록한 뒤 오류를 던진다. */
-export interface ProcessOutcome {
-  result: SuccessResult
-  resultPath: string
-}
+/**
+ * 대본까지 만들었을 때의 결과. 대본을 만들지 못하면 결과 JSON에 기록한 뒤 오류를 던진다.
+ * 요약만 실패하면 던지지 않고, 로그에 남길 수 있게 오류를 함께 돌려준다.
+ */
+export type ProcessOutcome =
+  | { resultPath: string; result: SuccessResult; summaryError?: undefined }
+  | { resultPath: string; result: PartialResult; summaryError: ProcessingError }
 
 const UNEXPECTED_MESSAGE = '예상하지 못한 오류가 발생했습니다.'
 
@@ -140,30 +176,77 @@ export async function processVideo(
     dateFolderName(startedAt),
     folderName(videoId, info.title),
   )
-  const resultPath = join(folder, `result-${model.abbreviation}.json`)
+  const { summary: summaryOptions } = request
+  const suffix = summaryOptions
+    ? `${model.abbreviation}-${fileNamePart(summaryOptions.model)}`
+    : model.abbreviation
+  const resultPath = join(folder, `result-${suffix}.json`)
+  const summaryPath = join(folder, `summary-${suffix}`)
   await inStage('save-result', async () => {
     await mkdir(folder, { recursive: true })
+    // 이번에 실패해도 이전 완료 표시와 이전 요약이 남지 않게 먼저 지운다.
     await rm(resultPath, { force: true })
+    if (summaryOptions) {
+      await rm(`${summaryPath}.json`, { force: true })
+      await rm(`${summaryPath}.txt`, { force: true })
+    }
   })
 
   const header: ResultHeader = {
     formatVersion: 1,
     video: { id: videoId, title: info.title, url: videoUrl(videoId) },
     processedAt: localIsoString(startedAt),
-    models: { whisper: model.name },
+    models: {
+      whisper: model.name,
+      ...(summaryOptions ? { summary: summaryOptions.model } : {}),
+    },
   }
   try {
     const transcript = await createTranscript(videoId, folder, model.name, language, dependencies)
-    return await inStage('save-result', async () => {
+    await inStage('save-result', async () => {
       const transcriptPath = join(folder, `transcript-${model.abbreviation}`)
       await writeAtomically(`${transcriptPath}.json`, toJson(transcript))
       await writeAtomically(`${transcriptPath}.txt`, toTimestampedText(transcript.segments))
-
-      // 결과 JSON은 처리가 끝났다는 표시이므로 다른 파일을 모두 쓴 뒤 마지막에 저장한다.
-      const result: SuccessResult = { ...header, status: 'success', transcript }
-      await writeAtomically(resultPath, toJson(result))
-      return { result, resultPath }
     })
+
+    // 결과 JSON은 처리가 끝났다는 표시이므로 다른 파일을 모두 쓴 뒤 마지막에 저장한다.
+    const finish = <T extends SuccessResult | PartialResult>(result: T) =>
+      inStage('save-result', async () => {
+        await writeAtomically(resultPath, toJson(result))
+        return result
+      })
+
+    if (!summaryOptions) {
+      const result = await finish<SuccessResult>({ ...header, status: 'success', transcript })
+      return { result, resultPath }
+    }
+
+    let summary: SummaryDocument
+    try {
+      summary = await createSummary(info.title, transcript, summaryOptions, dependencies)
+    } catch (error) {
+      // 오래 걸린 대본을 잃지 않도록 실패가 아니라 일부 성공으로 남긴다.
+      const summaryError = error as ProcessingError
+      const result = await finish<PartialResult>({
+        ...header,
+        status: 'partial',
+        transcript,
+        failure: toFailure(summaryError),
+      })
+      return { result, resultPath, summaryError }
+    }
+
+    await inStage('save-result', async () => {
+      await writeAtomically(`${summaryPath}.json`, toJson(summary))
+      await writeAtomically(`${summaryPath}.txt`, summaryText(summary))
+    })
+    const result = await finish<SuccessResult>({
+      ...header,
+      status: 'success',
+      transcript,
+      summary,
+    })
+    return { result, resultPath }
   } catch (error) {
     const failed: FailedResult = { ...header, status: 'failed', failure: toFailure(error) }
     // 기록까지 실패하면(디스크 부족 등) 원래 오류를 알리는 쪽이 낫다.
@@ -193,6 +276,22 @@ async function createTranscript(
   } finally {
     await rm(wavPath, { force: true })
   }
+}
+
+/** 어떤 이유로 실패하든 ProcessingError를 던진다. */
+function createSummary(
+  title: string,
+  { segments }: Transcript,
+  options: SummaryOptions,
+  { generate }: Dependencies,
+): Promise<SummaryDocument> {
+  return inStage('summarize', async () => {
+    if (segments.length === 0) {
+      throw new ProcessingError('summary-failed', '대본이 비어 있어 요약할 수 없습니다.')
+    }
+    const { summary, attempts } = await summarize({ title, segments, ...options }, generate)
+    return { model: options.model, attempts, ...summary }
+  })
 }
 
 /** 실패에 단계를 붙인다. 우리가 분류하지 않은 오류는 원인을 보존해 감싼다. */

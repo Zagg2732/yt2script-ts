@@ -9,6 +9,11 @@ export function folderName(videoId: string, title: string): string {
   return `${videoId}_${safeTitle}`
 }
 
+/** LLM 이름처럼 파일 이름에 넣을 글자에서 금지 문자와 공백을 바꾼다. */
+export function fileNamePart(name: string): string {
+  return name.replace(FORBIDDEN_OR_SPACE, '_')
+}
+
 export function dateFolderName(date: Date): string {
   return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`
 }

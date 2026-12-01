@@ -39,6 +39,7 @@ function environment(overrides: Partial<CliEnvironment> = {}): CliEnvironment {
       downloadAudio,
       convertToWav: async () => {},
       transcribe: async () => ({ language: 'ko', segments: [] }),
+      generate: async () => '',
       now: () => new Date(2026, 10, 30, 12, 0, 0),
     },
     defaultOutputDir: join(root, 'output'),

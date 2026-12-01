@@ -25,6 +25,7 @@ export type Stage =
   | 'download-audio'
   | 'convert-audio'
   | 'transcribe'
+  | 'summarize'
   | 'save-result'
 
 /** 외부 프로그램이 실제로 돌려준 내용. 우리가 분류하고 바꾼 것과 섞지 않는다. */

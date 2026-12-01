@@ -22,6 +22,19 @@ afterEach(async () => {
 
 const NOW = new Date(2026, 10, 30, 9, 5, 7)
 const ID = 'jNQXAC9IVRw'
+const SUMMARY = {
+  oneLine: '한 줄',
+  keyPoints: ['핵심'],
+  details: [{ start: '00:00:00', content: '세부' }],
+  terms: [{ term: '용어', description: '설명' }],
+  watchPoints: [
+    { audience: '대상', reason: '이유', scenes: [{ start: '01:02:05', description: '장면' }] },
+  ],
+  aiTech: ['Claude'],
+  generalTech: [],
+}
+const ANSWER = JSON.stringify(SUMMARY)
+const SUMMARY_OPTIONS = { model: 'gemma4:12b', contextLength: 4096, retries: 1 }
 
 function downloading(content: string): Dependencies['downloadAudio'] {
   return async (_videoId, folder) => {
@@ -44,6 +57,7 @@ function dependencies(info: Partial<VideoInfo> = {}): Dependencies {
       ],
     }),
     fetchVideoInfo: async () => ({ title: '유튜브 영상', liveStatus: 'not_live', ...info }),
+    generate: async () => ANSWER,
     now: () => NOW,
   }
 }
@@ -390,6 +404,152 @@ describe('processVideo', () => {
     })
     expect(called).toEqual([])
     expect(await readdir(outputDir)).toEqual([])
+  })
+
+  const summarized = () => request({ summary: SUMMARY_OPTIONS })
+  const VIDEO_FOLDER = `${ID}_유튜브_영상`
+
+  it('요약까지 요청하면 모델 이름이 붙은 요약 파일과 결과를 저장한다', async () => {
+    const { result, resultPath } = await processVideo(summarized(), dependencies())
+    const folder = dirname(resultPath)
+
+    expect(resultPath).toBe(
+      join(outputDir, '20261130', VIDEO_FOLDER, 'result-small-gemma4_12b.json'),
+    )
+    expect(await readdir(folder)).toEqual([
+      'audio.webm',
+      'result-small-gemma4_12b.json',
+      'summary-small-gemma4_12b.json',
+      'summary-small-gemma4_12b.txt',
+      'transcript-small.json',
+      'transcript-small.txt',
+    ])
+    expect(result).toMatchObject({
+      status: 'success',
+      models: { whisper: 'small', summary: 'gemma4:12b' },
+      summary: { model: 'gemma4:12b', attempts: 1, oneLine: '한 줄', details: [{ start: 0 }] },
+    })
+    expect(await readResult(resultPath)).toEqual(result)
+    expect(await readResult(join(folder, 'summary-small-gemma4_12b.json'))).toEqual(
+      result.status === 'success' ? result.summary : undefined,
+    )
+    expect(await readFile(join(folder, 'summary-small-gemma4_12b.txt'), 'utf8')).toBe(
+      `## 한 줄 요약
+한 줄
+
+## 핵심 내용
+- 핵심
+
+## 세부 정리
+[00:00:00] 세부
+
+## 주요 용어
+- 용어: 설명
+
+## 시청 포인트
+- 대상: 이유
+  [01:02:05] 장면
+
+## AI 기술
+Claude
+
+## 일반 기술
+없음
+`,
+    )
+  })
+
+  it('영상의 원래 제목과 대본을 지정한 모델에 보낸다', async () => {
+    let received: { model: string; prompt: string; contextLength: number } | undefined
+    await processVideo(summarized(), {
+      ...dependencies({ title: '원래 제목: 100% / 공백' }),
+      generate: async (given) => {
+        received = given
+        return ANSWER
+      },
+    })
+
+    expect(received).toMatchObject({ model: 'gemma4:12b', contextLength: 4096 })
+    expect(received?.prompt).toContain('원래 제목: 100% / 공백')
+    expect(received?.prompt).toContain('[01:02:05] 한 시간 뒤 문장')
+  })
+
+  it('요약을 요청하지 않으면 LLM을 부르지 않는다', async () => {
+    let called = false
+    const { result, resultPath } = await processVideo(request(), {
+      ...dependencies(),
+      generate: async () => {
+        called = true
+        return ANSWER
+      },
+    })
+
+    expect(called).toBe(false)
+    expect(result.models).toEqual({ whisper: 'small' })
+    expect(await readdir(dirname(resultPath))).not.toContain('summary-small.json')
+  })
+
+  it.each([
+    ['형식이 끝내 맞지 않으면', async () => '형식 아님', 'summary-failed'],
+    [
+      'Ollama에 연결할 수 없으면',
+      async () => {
+        throw new ProcessingError('tool-missing', '연결 실패')
+      },
+      'tool-missing',
+    ],
+    [
+      '예상 못한 오류가 나면',
+      async (): Promise<string> => Promise.reject(new Error('x')),
+      'unexpected',
+    ],
+  ])('요약 %s 대본을 남긴 일부 성공이다', async (_name, generate, kind) => {
+    await processVideo(summarized(), dependencies())
+    const outcome = await processVideo(summarized(), { ...dependencies(), generate })
+    const folder = dirname(outcome.resultPath)
+
+    expect(outcome.summaryError).toMatchObject({ kind, stage: 'summarize' })
+    expect(await readResult(outcome.resultPath)).toMatchObject({
+      status: 'partial',
+      failure: { kind },
+      transcript: { language: 'ko' },
+    })
+    // 이전에 성공한 요약이 이번 결과처럼 남지 않는다.
+    expect(await readdir(folder)).toEqual([
+      'audio.webm',
+      'result-small-gemma4_12b.json',
+      'transcript-small.json',
+      'transcript-small.txt',
+    ])
+  })
+
+  it('대본이 비면 LLM을 부르지 않고 일부 성공이다', async () => {
+    let called = false
+    const outcome = await processVideo(summarized(), {
+      ...dependencies(),
+      transcribe: async () => ({ language: 'ko', segments: [] }),
+      generate: async () => {
+        called = true
+        return ANSWER
+      },
+    })
+
+    expect(called).toBe(false)
+    expect(outcome.result.status).toBe('partial')
+  })
+
+  it('전사에 실패하면 요약하지 않고 모델 이름이 붙은 결과에 실패를 남긴다', async () => {
+    await expect(
+      processVideo(summarized(), {
+        ...dependencies(),
+        transcribe: async () => {
+          throw new Error('gpu lost')
+        },
+      }),
+    ).rejects.toMatchObject({ stage: 'transcribe' })
+
+    const path = join(outputDir, '20261130', VIDEO_FOLDER, 'result-small-gemma4_12b.json')
+    expect(await readResult(path)).toMatchObject({ status: 'failed' })
   })
 
   it('새 결과를 쓰지 못하면 이전 결과 JSON도 남지 않는다', async () => {
