@@ -1,55 +1,65 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { processVideo, type Dependencies, type ProcessRequest, type VideoInfo } from '../src/lib/index.js';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  type Dependencies,
+  type ProcessRequest,
+  processVideo,
+  type VideoInfo,
+} from '../src/lib/index.js'
 
-let outputDir: string;
+let outputDir: string
 
 beforeEach(async () => {
-  outputDir = await mkdtemp(join(tmpdir(), 'yt2script-'));
-});
+  outputDir = await mkdtemp(join(tmpdir(), 'yt2script-'))
+})
 
 afterEach(async () => {
-  await rm(outputDir, { recursive: true, force: true });
-});
+  await rm(outputDir, { recursive: true, force: true })
+})
 
-const NOW = new Date(2026, 10, 30, 9, 5, 7);
-const ID = 'jNQXAC9IVRw';
+const NOW = new Date(2026, 10, 30, 9, 5, 7)
+const ID = 'jNQXAC9IVRw'
 
 function dependencies(info: Partial<VideoInfo> = {}): Dependencies {
   return {
     fetchVideoInfo: async () => ({ title: '유튜브 영상', liveStatus: 'not_live', ...info }),
     now: () => NOW,
-  };
+  }
 }
 
 function request(overrides: Partial<ProcessRequest> = {}): ProcessRequest {
-  return { link: `https://www.youtube.com/watch?v=${ID}`, whisperModel: 'small', outputDir, ...overrides };
+  return {
+    link: `https://www.youtube.com/watch?v=${ID}`,
+    whisperModel: 'small',
+    outputDir,
+    ...overrides,
+  }
 }
 
 describe('processVideo', () => {
   it('날짜와 영상 폴더에 결과 JSON을 저장한다', async () => {
-    const { result, resultPath } = await processVideo(request(), dependencies());
+    const { result, resultPath } = await processVideo(request(), dependencies())
 
-    expect(resultPath).toBe(join(outputDir, '20261130', `${ID}_유튜브_영상`, 'result-small.json'));
-    expect(JSON.parse(await readFile(resultPath, 'utf8'))).toEqual(result);
+    expect(resultPath).toBe(join(outputDir, '20261130', `${ID}_유튜브_영상`, 'result-small.json'))
+    expect(JSON.parse(await readFile(resultPath, 'utf8'))).toEqual(result)
     expect(result).toEqual({
       formatVersion: 1,
       status: 'success',
       video: { id: ID, title: '유튜브 영상', url: `https://www.youtube.com/watch?v=${ID}` },
       processedAt: expect.stringMatching(/^2026-11-30T09:05:07[+-]\d{2}:\d{2}$/),
-    });
-    expect(await readdir(dirname(resultPath))).toEqual(['result-small.json']);
-  });
+    })
+    expect(await readdir(dirname(resultPath))).toEqual(['result-small.json'])
+  })
 
   it('저장 폴더가 없으면 만든다', async () => {
-    const missing = join(outputDir, 'a', 'b');
+    const missing = join(outputDir, 'a', 'b')
 
-    const { resultPath } = await processVideo(request({ outputDir: missing }), dependencies());
+    const { resultPath } = await processVideo(request({ outputDir: missing }), dependencies())
 
-    expect(await readFile(resultPath, 'utf8')).toContain(ID);
-  });
+    expect(await readFile(resultPath, 'utf8')).toContain(ID)
+  })
 
   it.each([
     ['tiny', 'tiny'],
@@ -59,24 +69,27 @@ describe('processVideo', () => {
     ['large-v3', 'large'],
     ['large-v3-turbo', 'turbo'],
   ] as const)('모델 %s의 결과 파일 약어는 %s이다', async (whisperModel, abbreviation) => {
-    const { resultPath } = await processVideo(request({ whisperModel }), dependencies());
+    const { resultPath } = await processVideo(request({ whisperModel }), dependencies())
 
-    expect(resultPath.endsWith(`result-${abbreviation}.json`)).toBe(true);
-  });
+    expect(resultPath.endsWith(`result-${abbreviation}.json`)).toBe(true)
+  })
 
   it('제목의 금지 문자와 공백을 _로 바꾼다', async () => {
-    const { resultPath } = await processVideo(request(), dependencies({ title: 'a<b>c:d"e/f\\g|h?i*j k\tl' }));
+    const { resultPath } = await processVideo(
+      request(),
+      dependencies({ title: 'a<b>c:d"e/f\\g|h?i*j k\tl' }),
+    )
 
-    expect(dirname(resultPath)).toBe(join(outputDir, '20261130', `${ID}_a_b_c_d_e_f_g_h_i_j_k_l`));
-  });
+    expect(dirname(resultPath)).toBe(join(outputDir, '20261130', `${ID}_a_b_c_d_e_f_g_h_i_j_k_l`))
+  })
 
   it('제목을 50자에서 자르고 끝의 마침표를 지운다', async () => {
-    const title = `${'가'.repeat(48)}..나다`;
+    const title = `${'가'.repeat(48)}..나다`
 
-    const { resultPath } = await processVideo(request(), dependencies({ title }));
+    const { resultPath } = await processVideo(request(), dependencies({ title }))
 
-    expect(dirname(resultPath)).toBe(join(outputDir, '20261130', `${ID}_${'가'.repeat(48)}`));
-  });
+    expect(dirname(resultPath)).toBe(join(outputDir, '20261130', `${ID}_${'가'.repeat(48)}`))
+  })
 
   it.each([
     `https://www.youtube.com/watch?v=${ID}&list=PL123&index=2`,
@@ -87,10 +100,10 @@ describe('processVideo', () => {
     `https://www.youtube.com/live/${ID}`,
     `https://www.youtube.com/embed/${ID}`,
   ])('링크 %s 는 표준화된 링크로 변환된다', async (link) => {
-    const { result } = await processVideo(request({ link }), dependencies());
+    const { result } = await processVideo(request({ link }), dependencies())
 
-    expect(result.video.url).toBe(`https://www.youtube.com/watch?v=${ID}`);
-  });
+    expect(result.video.url).toBe(`https://www.youtube.com/watch?v=${ID}`)
+  })
 
   it.each([
     ['링크가 아닌 글', 'hello', /링크가 아닙니다/],
@@ -103,38 +116,43 @@ describe('processVideo', () => {
     await expect(processVideo(request({ link }), dependencies())).rejects.toMatchObject({
       kind: 'invalid-input',
       message: expect.stringMatching(message),
-    });
-    expect(await readdir(outputDir)).toEqual([]);
-  });
+    })
+    expect(await readdir(outputDir)).toEqual([])
+  })
 
-  it.each(['is_live', 'is_upcoming', 'post_live'] as const)('라이브 스트리밍 상태 %s 는 거절한다', async (liveStatus) => {
-    await expect(processVideo(request(), dependencies({ liveStatus }))).rejects.toMatchObject({ kind: 'live-stream' });
-    expect(await readdir(outputDir)).toEqual([]);
-  });
+  it.each(['is_live', 'is_upcoming', 'post_live'] as const)(
+    '라이브 스트리밍 상태 %s 는 거절한다',
+    async (liveStatus) => {
+      await expect(processVideo(request(), dependencies({ liveStatus }))).rejects.toMatchObject({
+        kind: 'live-stream',
+      })
+      expect(await readdir(outputDir)).toEqual([])
+    },
+  )
 
   it('끝난 라이브 스트리밍은 처리한다', async () => {
-    const { result } = await processVideo(request(), dependencies({ liveStatus: 'was_live' }));
+    const { result } = await processVideo(request(), dependencies({ liveStatus: 'was_live' }))
 
-    expect(result.status).toBe('success');
-  });
+    expect(result.status).toBe('success')
+  })
 
   it('같은 이름으로 다시 실행하면 새로 처리한다', async () => {
-    await processVideo(request(), dependencies());
+    await processVideo(request(), dependencies())
     const { resultPath } = await processVideo(request(), {
       ...dependencies(),
       now: () => new Date(2026, 10, 30, 23, 0, 0),
-    });
+    })
 
-    expect(await readFile(resultPath, 'utf8')).toContain('T23:00:00');
-  });
+    expect(await readFile(resultPath, 'utf8')).toContain('T23:00:00')
+  })
 
   it('새 결과를 쓰지 못하면 이전 결과 JSON도 남지 않는다', async () => {
-    const { resultPath } = await processVideo(request(), dependencies());
-    await mkdir(`${resultPath}.tmp`);
-    await writeFile(join(`${resultPath}.tmp`, 'blocker'), '');
+    const { resultPath } = await processVideo(request(), dependencies())
+    await mkdir(`${resultPath}.tmp`)
+    await writeFile(join(`${resultPath}.tmp`, 'blocker'), '')
 
-    await expect(processVideo(request(), dependencies())).rejects.toThrow();
+    await expect(processVideo(request(), dependencies())).rejects.toThrow()
 
-    await expect(readFile(resultPath, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
-  });
-});
+    await expect(readFile(resultPath, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+})

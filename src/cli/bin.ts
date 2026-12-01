@@ -1,26 +1,26 @@
 #!/usr/bin/env node
-import { createInterface, type Interface } from 'node:readline/promises';
-import { fileURLToPath } from 'node:url';
-import { createYtDlpVideoInfoFetcher } from '../lib/index.js';
-import { runCli } from './run.js';
+import { createInterface, type Interface } from 'node:readline/promises'
+import { fileURLToPath } from 'node:url'
+import { createYtDlpVideoInfoFetcher } from '../lib/index.js'
+import { runCli } from './run.js'
 
-const projectPath = (name: string) => fileURLToPath(new URL(`../../${name}`, import.meta.url));
+const projectPath = (name: string) => fileURLToPath(new URL(`../../${name}`, import.meta.url))
 
-let readline: Interface | undefined;
-const closed = new AbortController();
+let readline: Interface | undefined
+const closed = new AbortController()
 
 async function ask(question: string): Promise<string | undefined> {
   if (!readline) {
-    readline = createInterface({ input: process.stdin, output: process.stdout });
-    readline.once('close', () => closed.abort());
+    readline = createInterface({ input: process.stdin, output: process.stdout })
+    readline.once('close', () => closed.abort())
   }
   try {
-    return await readline.question(question, { signal: closed.signal });
+    return await readline.question(question, { signal: closed.signal })
   } catch (error) {
     if (closed.signal.aborted) {
-      return undefined;
+      return undefined
     }
-    throw error;
+    throw error
   }
 }
 
@@ -32,6 +32,6 @@ process.exitCode = await runCli(process.argv.slice(2), {
   dependencies: { fetchVideoInfo: createYtDlpVideoInfoFetcher(), now: () => new Date() },
   defaultOutputDir: projectPath('output'),
   logsDir: projectPath('logs'),
-});
+})
 
-readline?.close();
+readline?.close()

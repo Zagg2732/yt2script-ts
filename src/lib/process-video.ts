@@ -1,80 +1,90 @@
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-import { ProcessingError } from './errors.js';
-import { findWhisperModel, type WhisperModelName } from './models.js';
-import { dateFolderName, folderName, localIsoString } from './output-names.js';
-import { parseVideoLink, videoUrl, type VideoId } from './video-link.js';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { ProcessingError } from './errors.js'
+import { findWhisperModel, type WhisperModelName } from './models.js'
+import { dateFolderName, folderName, localIsoString } from './output-names.js'
+import { parseVideoLink, type VideoId, videoUrl } from './video-link.js'
 
-export type LiveStatus = 'not_live' | 'was_live' | 'is_live' | 'is_upcoming' | 'post_live';
+export type LiveStatus = 'not_live' | 'was_live' | 'is_live' | 'is_upcoming' | 'post_live'
 
 export interface VideoInfo {
-  title: string;
-  liveStatus: LiveStatus;
+  title: string
+  liveStatus: LiveStatus
 }
 
-export type FetchVideoInfo = (videoId: VideoId) => Promise<VideoInfo>;
+export type FetchVideoInfo = (videoId: VideoId) => Promise<VideoInfo>
 
 export interface Dependencies {
-  fetchVideoInfo: FetchVideoInfo;
-  now: () => Date;
+  fetchVideoInfo: FetchVideoInfo
+  now: () => Date
 }
 
 export interface ProcessRequest {
-  link: string;
-  whisperModel: WhisperModelName;
-  outputDir: string;
+  link: string
+  whisperModel: WhisperModelName
+  outputDir: string
 }
 
 export interface ResultDocument {
-  formatVersion: 1;
-  status: 'success' | 'partial' | 'failed';
-  video: { id: string; title: string; url: string };
-  processedAt: string;
+  formatVersion: 1
+  status: 'success' | 'partial' | 'failed'
+  video: { id: string; title: string; url: string }
+  processedAt: string
 }
 
 export interface ProcessOutcome {
-  result: ResultDocument;
-  resultPath: string;
+  result: ResultDocument
+  resultPath: string
 }
 
 const REJECTED_LIVE_STATUS: Partial<Record<LiveStatus, string>> = {
   is_live: '진행 중인 생방송은 처리할 수 없습니다. 방송이 끝난 뒤에 다시 실행해 주세요.',
   is_upcoming: '아직 시작하지 않은 생방송이나 최초 공개 영상은 처리할 수 없습니다.',
   post_live: '방금 끝난 생방송은 YouTube가 처리 중입니다. 잠시 뒤에 다시 실행해 주세요.',
-};
+}
 
-export async function processVideo(request: ProcessRequest, dependencies: Dependencies): Promise<ProcessOutcome> {
-  const model = findWhisperModel(request.whisperModel);
+export async function processVideo(
+  request: ProcessRequest,
+  dependencies: Dependencies,
+): Promise<ProcessOutcome> {
+  const model = findWhisperModel(request.whisperModel)
   if (!model) {
-    throw new ProcessingError('invalid-input', `지원하지 않는 Whisper 모델입니다: ${request.whisperModel}`);
+    throw new ProcessingError(
+      'invalid-input',
+      `지원하지 않는 Whisper 모델입니다: ${request.whisperModel}`,
+    )
   }
-  const videoId = parseVideoLink(request.link);
-  const startedAt = dependencies.now();
+  const videoId = parseVideoLink(request.link)
+  const startedAt = dependencies.now()
 
-  const info = await dependencies.fetchVideoInfo(videoId);
-  const rejection = REJECTED_LIVE_STATUS[info.liveStatus];
+  const info = await dependencies.fetchVideoInfo(videoId)
+  const rejection = REJECTED_LIVE_STATUS[info.liveStatus]
   if (rejection) {
-    throw new ProcessingError('live-stream', rejection);
+    throw new ProcessingError('live-stream', rejection)
   }
 
-  const folder = resolve(request.outputDir, dateFolderName(startedAt), folderName(videoId, info.title));
-  const resultPath = join(folder, `result-${model.abbreviation}.json`);
-  await mkdir(folder, { recursive: true });
-  await rm(resultPath, { force: true });
+  const folder = resolve(
+    request.outputDir,
+    dateFolderName(startedAt),
+    folderName(videoId, info.title),
+  )
+  const resultPath = join(folder, `result-${model.abbreviation}.json`)
+  await mkdir(folder, { recursive: true })
+  await rm(resultPath, { force: true })
 
   const result: ResultDocument = {
     formatVersion: 1,
     status: 'success',
     video: { id: videoId, title: info.title, url: videoUrl(videoId) },
     processedAt: localIsoString(startedAt),
-  };
-  await writeAtomically(resultPath, `${JSON.stringify(result, null, 2)}\n`);
+  }
+  await writeAtomically(resultPath, `${JSON.stringify(result, null, 2)}\n`)
 
-  return { result, resultPath };
+  return { result, resultPath }
 }
 
 async function writeAtomically(path: string, content: string): Promise<void> {
-  const temporaryPath = `${path}.tmp`;
-  await writeFile(temporaryPath, content, 'utf8');
-  await rename(temporaryPath, path);
+  const temporaryPath = `${path}.tmp`
+  await writeFile(temporaryPath, content, 'utf8')
+  await rename(temporaryPath, path)
 }

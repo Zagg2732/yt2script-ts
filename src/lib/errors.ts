@@ -3,14 +3,14 @@ export type FailureKind =
   | 'video-unavailable'
   | 'live-stream'
   | 'tool-missing'
-  | 'unexpected';
+  | 'unexpected'
 
 export class ProcessingError extends Error {
-  override readonly name = 'ProcessingError';
-  readonly kind: FailureKind;
+  override readonly name = 'ProcessingError'
+  readonly kind: FailureKind
 
   constructor(kind: FailureKind, message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.kind = kind;
+    super(message, options)
+    this.kind = kind
   }
 }

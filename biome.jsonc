@@ -1,4 +1,5 @@
 {
+  "overrides": [{ "includes": ["biome.jsonc"], "formatter": { "enabled": false } }], // biome.jsonc 파일 주석 망가지는 문제 방지,
   // VS Code에서 자동완성(Ctrl+Space)과 오타 검사를 제공하는 로컬 스키마
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
 

@@ -5,11 +5,11 @@ export const WHISPER_MODELS = [
   { name: 'medium', abbreviation: 'medium' },
   { name: 'large-v3', abbreviation: 'large' },
   { name: 'large-v3-turbo', abbreviation: 'turbo' },
-] as const;
+] as const
 
-export type WhisperModel = (typeof WHISPER_MODELS)[number];
-export type WhisperModelName = WhisperModel['name'];
+export type WhisperModel = (typeof WHISPER_MODELS)[number]
+export type WhisperModelName = WhisperModel['name']
 
 export function findWhisperModel(name: string): WhisperModel | undefined {
-  return WHISPER_MODELS.find((model) => model.name === name);
+  return WHISPER_MODELS.find((model) => model.name === name)
 }
