@@ -218,17 +218,21 @@ async function completeRequest(
   const givenModel = args.whisperModel === undefined ? undefined : requireModel(args.whisperModel)
   const givenOutput = args.output === undefined ? undefined : resolve(args.output)
   const givenLanguage = parseLanguage(args.language)
-  // 질문에 다 답한 뒤에 요약 설정 때문에 실패하지 않도록 먼저 정한다.
-  const summary = await resolveSummary(args, environment)
+  // 질문에 다 답한 뒤에 요약 설정 때문에 실패하지 않도록 먼저 확인한다.
+  const summaryPlan = await planSummary(args, environment)
 
   if (args.link !== undefined && givenModel !== undefined) {
-    return {
+    const request = {
       link: args.link,
       whisperModel: givenModel,
       language: givenLanguage,
       outputDir: givenOutput ?? environment.defaultOutputDir,
-      summary,
+      summary: await summaryPlan.choose(),
     }
+    if (summaryPlan.asks) {
+      printDirectCommand(request, environment)
+    }
+    return request
   }
   if (!environment.interactive) {
     throw new ProcessingError(
@@ -239,6 +243,7 @@ async function completeRequest(
 
   const link = args.link ?? (await askUntilValid(environment, '영상 링크: ', readLink))
   const whisperModel = givenModel ?? (await askModel(environment))
+  const summary = await summaryPlan.choose()
   // --language auto처럼 직접 지정한 경우에는 다시 묻지 않는다.
   const language =
     args.language === undefined
@@ -251,15 +256,23 @@ async function completeRequest(
   const outputDir = givenOutput ?? (await askOutputDir(environment))
   const request = { link, whisperModel, language, outputDir, summary }
 
-  environment.print('\n다음에 바로 실행하려면 아래 명령을 입력해 주세요.')
-  environment.print(`  ${directCommand(request, environment.defaultOutputDir)}\n`)
+  printDirectCommand(request, environment)
   return request
 }
 
-async function resolveSummary(
-  args: Arguments,
-  environment: CliEnvironment,
-): Promise<SummaryOptions | undefined> {
+function printDirectCommand(request: ProcessRequest, environment: CliEnvironment): void {
+  environment.print('\n다음에 바로 실행하려면 아래 명령을 입력해 주세요.')
+  environment.print(`  ${directCommand(request, environment.defaultOutputDir)}\n`)
+}
+
+interface SummaryPlan {
+  /** 사용자에게 모델을 물어야 하는지 */
+  asks: boolean
+  choose: () => Promise<SummaryOptions | undefined>
+}
+
+/** 요약 설정과 Ollama는 질문 전에 확인하고, 모델 질문은 choose를 부를 때 한다. */
+async function planSummary(args: Arguments, environment: CliEnvironment): Promise<SummaryPlan> {
   if (args.noSummary) {
     if (args.summaryModel !== undefined) {
       throw new ProcessingError(
@@ -267,24 +280,69 @@ async function resolveSummary(
         '--summary-model과 --no-summary는 함께 쓸 수 없습니다.',
       )
     }
-    return undefined
+    return { asks: false, choose: async () => undefined }
   }
-  let model = args.summaryModel?.trim()
-  if (!model) {
-    model = await readRecentSummaryModel(environment.configPath)
-    if (!model) {
-      const installed = await environment.listSummaryModels()
+  const settings = await loadSummarySettings(environment.envPath, environment.environmentVariables)
+  const use = (model: string): SummaryPlan => ({
+    asks: false,
+    choose: async () => ({ model, ...settings }),
+  })
+  const given = args.summaryModel?.trim()
+  if (given) {
+    return use(given)
+  }
+
+  const recent = await readRecentSummaryModel(environment.configPath)
+  // 링크까지 준 사람은 바로 실행하길 원하므로, 최근 모델이 있으면 묻지 않는다.
+  if (environment.interactive && (args.link === undefined || !recent)) {
+    const installed = await environment.listSummaryModels()
+    if (installed.length === 0) {
       throw new ProcessingError(
-        'invalid-input',
-        `요약 모델을 지정해 주세요: --summary-model <이름>
-설치된 모델: ${installed.join(', ') || '없음'}
+        'tool-missing',
+        `Ollama에 설치된 모델이 없습니다. ollama pull <모델 이름>으로 받아 주세요.
 요약 없이 대본만 만들려면 --no-summary를 붙여 주세요.`,
       )
     }
-    environment.print(`요약 모델: ${model} (최근 사용)`)
+    return {
+      asks: true,
+      choose: async () => ({
+        model: await askSummaryModel(environment, installed, recent),
+        ...settings,
+      }),
+    }
   }
-  const settings = await loadSummarySettings(environment.envPath, environment.environmentVariables)
-  return { model, ...settings }
+  if (recent) {
+    environment.print(`요약 모델: ${recent} (최근 사용)`)
+    return use(recent)
+  }
+  const installed = await environment.listSummaryModels()
+  throw new ProcessingError(
+    'invalid-input',
+    `요약 모델을 지정해 주세요: --summary-model <이름>
+설치된 모델: ${installed.join(', ') || '없음'}
+요약 없이 대본만 만들려면 --no-summary를 붙여 주세요.`,
+  )
+}
+
+function askSummaryModel(
+  environment: CliEnvironment,
+  installed: string[],
+  recent: string | undefined,
+): Promise<string> {
+  // 최근 모델이 지워졌으면 기본이 없는 것으로 본다.
+  const fallback = recent !== undefined && installed.includes(recent) ? recent : undefined
+  environment.print('요약 모델:')
+  installed.forEach((name, index) => {
+    environment.print(`  ${index + 1}) ${name}${name === fallback ? ' [기본]' : ''}`)
+  })
+  const enter = fallback ? ` (Enter = ${fallback})` : ''
+  return askUntilValid(environment, `요약 모델 번호 또는 이름${enter}: `, (answer) => {
+    const model = answer === '' ? fallback : (installed[Number(answer) - 1] ?? answer)
+    if (model === undefined || !installed.includes(model)) {
+      throw new ProcessingError('invalid-input', `설치된 요약 모델이 아닙니다: ${answer}`)
+    }
+    return model
+  })
 }
 
 function readLink(answer: string): string {

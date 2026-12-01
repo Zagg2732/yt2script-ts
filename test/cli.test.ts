@@ -344,17 +344,89 @@ describe('yt2script run 요약', () => {
     expect(output()).toContain('요약 모델: qwen3:8b (최근 사용)')
   })
 
-  it.each([false, true])(
-    '지정한 모델도 최근 모델도 없으면 묻기 전에 안내하고 끝낸다 (터미널 %s)',
-    async (interactive) => {
-      const code = await runCli(['run'], summarizing({}, { interactive }))
+  it('터미널이 아니고 최근 모델도 없으면 안내하고 끝낸다', async () => {
+    const code = await runCli(run, summarizing())
 
-      expect(code).toBe(1)
-      expect(output()).toContain('--summary-model <이름>')
-      expect(output()).toContain('설치된 모델: gemma4:12b, qwen3:8b')
-      expect(output()).toContain('--no-summary')
-    },
-  )
+    expect(code).toBe(1)
+    expect(output()).toContain('--summary-model <이름>')
+    expect(output()).toContain('설치된 모델: gemma4:12b, qwen3:8b')
+    expect(output()).toContain('--no-summary')
+  })
+
+  /** 질문과 답을 순서대로 기록하는 터미널 */
+  const terminal = (answers: string[]) => {
+    const questions: string[] = []
+    const env = summarizing(
+      {},
+      {
+        interactive: true,
+        ask: async (question) => {
+          questions.push(question)
+          return answers.shift()
+        },
+      },
+    )
+    return { questions, env }
+  }
+  const remember = (model: string) =>
+    writeFile(join(root, 'config.json'), JSON.stringify({ recentSummaryModel: model }))
+
+  it('run만 치면 설치 목록에 최근 모델을 기본으로 표시하고 Enter로 고른다', async () => {
+    await remember('qwen3:8b')
+    const { questions, env } = terminal([LINK, 'small', '', '', ''])
+
+    const code = await runCli(['run'], env)
+
+    expect(code).toBe(0)
+    expect(output()).toContain('  1) gemma4:12b\n  2) qwen3:8b [기본]')
+    expect(questions.map((question) => question.split(/[:(]/)[0]?.trim())).toEqual([
+      '영상 링크',
+      '번호 또는 이름',
+      '요약 모델 번호 또는 이름',
+      '언어 코드',
+      '저장 폴더',
+    ])
+    expect(output()).toContain('--summary-model qwen3:8b')
+  })
+
+  it('번호나 이름으로 고르고, 설치되지 않은 답은 다시 묻는다', async () => {
+    const { env } = terminal([LINK, 'small', '', '9', 'llama3', '2', '', ''])
+
+    await runCli(['run'], env)
+
+    expect(output()).toContain('설치된 요약 모델이 아닙니다: llama3')
+    expect(output()).toContain('설치된 요약 모델이 아닙니다: 9')
+    expect(output()).not.toContain('[기본]')
+    expect(await recent()).toEqual({ recentSummaryModel: 'qwen3:8b' })
+  })
+
+  it('링크와 Whisper 모델을 줬는데 최근 요약 모델이 없으면 목록만 묻는다', async () => {
+    const { questions, env } = terminal(['1'])
+
+    const code = await runCli(run, env)
+
+    expect(code).toBe(0)
+    expect(questions).toHaveLength(1)
+    expect(output()).toContain('--whisper-model small --summary-model gemma4:12b')
+  })
+
+  it('링크를 줬고 최근 모델이 있으면 묻지 않는다', async () => {
+    await remember('qwen3:8b')
+    const { questions, env } = terminal([])
+
+    expect(await runCli(run, env)).toBe(0)
+    expect(questions).toEqual([])
+  })
+
+  it('설치된 모델이 없으면 질문 전에 받는 법을 알린다', async () => {
+    const { questions, env } = terminal([])
+
+    const code = await runCli(['run'], { ...env, listSummaryModels: async () => [] })
+
+    expect(code).toBe(1)
+    expect(questions).toEqual([])
+    expect(output()).toContain('ollama pull')
+  })
 
   it('--summary-model과 --no-summary는 함께 쓸 수 없다', async () => {
     const code = await runCli([...run, '--summary-model', 'x', '--no-summary'], summarizing())
