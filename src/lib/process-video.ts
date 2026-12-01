@@ -66,6 +66,16 @@ export interface GenerateRequest {
 /** LLM에 한 번 요청하고 답 글자를 돌려준다. */
 export type GenerateAnswer = (request: GenerateRequest) => Promise<string>
 
+/** 처리 단계의 시작과 끝. 같은 단계가 여러 번 올 수 있다. */
+export interface ProgressEvent {
+  stage: Stage
+  state: 'started' | 'done' | 'failed'
+}
+
+export type OnProgress = (event: ProgressEvent) => void
+
+type Step = <T>(stage: Stage, work: () => Promise<T>) => Promise<T>
+
 export interface Dependencies {
   checkModel: CheckModel
   fetchVideoInfo: FetchVideoInfo
@@ -152,7 +162,9 @@ const REJECTED_LIVE_STATUS: Partial<Record<LiveStatus, string>> = {
 export async function processVideo(
   request: ProcessRequest,
   dependencies: Dependencies,
+  onProgress: OnProgress = () => {},
 ): Promise<ProcessOutcome> {
+  const step: Step = (stage, work) => inStage(stage, work, onProgress)
   const model = findWhisperModel(request.whisperModel)
   if (!model) {
     throw new ProcessingError(
@@ -164,14 +176,14 @@ export async function processVideo(
   const language = parseLanguage(request.language)
   const startedAt = dependencies.now()
 
-  await inStage('check-model', async () => {
+  await step('check-model', async () => {
     await dependencies.checkModel(model.name)
     if (request.summary) {
       await dependencies.checkSummaryModel(request.summary.model)
     }
   })
 
-  const info = await inStage('fetch-video-info', async () => {
+  const info = await step('fetch-video-info', async () => {
     const fetched = await dependencies.fetchVideoInfo(videoId)
     const rejection = REJECTED_LIVE_STATUS[fetched.liveStatus]
     if (rejection) {
@@ -191,7 +203,7 @@ export async function processVideo(
     : model.abbreviation
   const resultPath = join(folder, `result-${suffix}.json`)
   const summaryPath = join(folder, `summary-${suffix}`)
-  await inStage('save-result', async () => {
+  await step('save-result', async () => {
     await mkdir(folder, { recursive: true })
     // 이번에 실패해도 이전 완료 표시와 이전 요약이 남지 않게 먼저 지운다.
     await rm(resultPath, { force: true })
@@ -211,8 +223,15 @@ export async function processVideo(
     },
   }
   try {
-    const transcript = await createTranscript(videoId, folder, model.name, language, dependencies)
-    await inStage('save-result', async () => {
+    const transcript = await createTranscript(
+      videoId,
+      folder,
+      model.name,
+      language,
+      dependencies,
+      step,
+    )
+    await step('save-result', async () => {
       const transcriptPath = join(folder, `transcript-${model.abbreviation}`)
       await writeAtomically(`${transcriptPath}.json`, toJson(transcript))
       await writeAtomically(`${transcriptPath}.txt`, toTimestampedText(transcript.segments))
@@ -220,7 +239,7 @@ export async function processVideo(
 
     // 결과 JSON은 처리가 끝났다는 표시이므로 다른 파일을 모두 쓴 뒤 마지막에 저장한다.
     const finish = <T extends SuccessResult | PartialResult>(result: T) =>
-      inStage('save-result', async () => {
+      step('save-result', async () => {
         await writeAtomically(resultPath, toJson(result))
         return result
       })
@@ -232,7 +251,7 @@ export async function processVideo(
 
     let summary: SummaryDocument
     try {
-      summary = await createSummary(info.title, transcript, summaryOptions, dependencies)
+      summary = await createSummary(info.title, transcript, summaryOptions, dependencies, step)
     } catch (error) {
       // 오래 걸린 대본을 잃지 않도록 실패가 아니라 일부 성공으로 남긴다.
       const summaryError = error as ProcessingError
@@ -245,7 +264,7 @@ export async function processVideo(
       return { result, resultPath, summaryError }
     }
 
-    await inStage('save-result', async () => {
+    await step('save-result', async () => {
       await writeAtomically(`${summaryPath}.json`, toJson(summary))
       await writeAtomically(`${summaryPath}.txt`, summaryText(summary))
     })
@@ -270,15 +289,14 @@ async function createTranscript(
   model: WhisperModelName,
   language: string | undefined,
   dependencies: Dependencies,
+  step: Step,
 ): Promise<TranscriptDocument> {
-  const audioPath = await inStage('download-audio', () =>
-    dependencies.downloadAudio(videoId, folder),
-  )
+  const audioPath = await step('download-audio', () => dependencies.downloadAudio(videoId, folder))
   // 원본이 audio.wav여도 덮어쓰거나 지우지 않도록 다른 이름을 쓴다.
   const wavPath = join(folder, 'transcription.wav')
   try {
-    await inStage('convert-audio', () => dependencies.convertToWav(audioPath, wavPath))
-    const transcribed = await inStage('transcribe', () =>
+    await step('convert-audio', () => dependencies.convertToWav(audioPath, wavPath))
+    const transcribed = await step('transcribe', () =>
       dependencies.transcribe(wavPath, model, language),
     )
     return { source: 'whisper', model, ...transcribed }
@@ -293,8 +311,9 @@ function createSummary(
   { segments }: Transcript,
   options: SummaryOptions,
   { generate }: Dependencies,
+  step: Step,
 ): Promise<SummaryDocument> {
-  return inStage('summarize', async () => {
+  return step('summarize', async () => {
     if (segments.length === 0) {
       throw new ProcessingError('summary-failed', '대본이 비어 있어 요약할 수 없습니다.')
     }
@@ -303,11 +322,19 @@ function createSummary(
   })
 }
 
-/** 실패에 단계를 붙인다. 우리가 분류하지 않은 오류는 원인을 보존해 감싼다. */
-async function inStage<T>(stage: Stage, work: () => Promise<T>): Promise<T> {
+/** 단계의 진행을 알리고 실패에 단계를 붙인다. 분류하지 않은 오류는 원인을 보존해 감싼다. */
+async function inStage<T>(
+  stage: Stage,
+  work: () => Promise<T>,
+  onProgress: OnProgress,
+): Promise<T> {
+  onProgress({ stage, state: 'started' })
   try {
-    return await work()
+    const result = await work()
+    onProgress({ stage, state: 'done' })
+    return result
   } catch (error) {
+    onProgress({ stage, state: 'failed' })
     const failure =
       error instanceof ProcessingError
         ? error

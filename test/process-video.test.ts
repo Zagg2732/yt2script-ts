@@ -569,6 +569,56 @@ Claude
     expect(await readResult(path)).toMatchObject({ status: 'failed' })
   })
 
+  const recording = () => {
+    const events: string[] = []
+    const record = ({ stage, state }: { stage: string; state: string }) => {
+      // 저장 단계는 파일 묶음마다 반복되므로 순서 확인에서 뺀다.
+      if (stage !== 'save-result') {
+        events.push(`${stage}:${state}`)
+      }
+    }
+    return { events, record }
+  }
+
+  it('단계의 시작과 끝을 순서대로 알린다', async () => {
+    const { events, record } = recording()
+
+    await processVideo(summarized(), dependencies(), record)
+
+    expect(events).toEqual(
+      [
+        'check-model',
+        'fetch-video-info',
+        'download-audio',
+        'convert-audio',
+        'transcribe',
+        'summarize',
+      ].flatMap((stage) => [`${stage}:started`, `${stage}:done`]),
+    )
+  })
+
+  it('실패한 단계를 알리고 뒤 단계는 시작하지 않는다', async () => {
+    const { events, record } = recording()
+    const failing: Dependencies = {
+      ...dependencies(),
+      downloadAudio: async () => {
+        throw new Error('network down')
+      },
+    }
+
+    await expect(processVideo(summarized(), failing, record)).rejects.toThrow()
+
+    expect(events.slice(-2)).toEqual(['download-audio:started', 'download-audio:failed'])
+  })
+
+  it('요약을 요청하지 않으면 요약 단계가 없다', async () => {
+    const { events, record } = recording()
+
+    await processVideo(request(), dependencies(), record)
+
+    expect(events.some((event) => event.startsWith('summarize'))).toBe(false)
+  })
+
   it('새 결과를 쓰지 못하면 이전 결과 JSON도 남지 않는다', async () => {
     const { resultPath } = await processVideo(request(), dependencies())
     await mkdir(`${resultPath}.tmp`)

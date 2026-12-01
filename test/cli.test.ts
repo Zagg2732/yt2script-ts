@@ -512,3 +512,54 @@ describe('yt2script run 요약', () => {
     expect(output()).toContain('--whisper-model small --summary-model gemma4:12b')
   })
 })
+
+describe('진행 상황', () => {
+  /** 부를 때마다 3초씩 흐르는 시계 */
+  const ticking = (
+    interactive: boolean,
+    overrides: Partial<CliEnvironment['dependencies']> = {},
+  ) => {
+    let calls = 0
+    const base = environment({ interactive })
+    return {
+      ...base,
+      dependencies: {
+        ...base.dependencies,
+        now: () => new Date(2026, 10, 30, 12, 0, calls++ * 3),
+        ...overrides,
+      },
+    }
+  }
+  const steps = () => printed.filter((line) => /^(✓|✗| {2}\S.* 중…)/.test(line))
+
+  it('터미널이 아니면 끝난 단계만 걸린 시간과 함께 한 줄씩 남긴다', async () => {
+    await transcriptOnly(['run', LINK, '-w', 'small'], ticking(false))
+
+    expect(steps()).toEqual([
+      '✓ 영상 정보 조회 (3초)',
+      '✓ 음성 내려받기 (3초)',
+      '✓ 전사용 변환 (3초)',
+      '✓ 전사 (3초)',
+    ])
+  })
+
+  it('터미널에서는 시작할 때도 알린다', async () => {
+    await transcriptOnly(['run', LINK, '-w', 'small'], ticking(true))
+
+    expect(steps().slice(0, 2)).toEqual(['  영상 정보 조회 중…', '✓ 영상 정보 조회 (3초)'])
+  })
+
+  it('조회에 실패하면 그 단계만 실패로 보이고 뒤 단계는 나오지 않는다', async () => {
+    await transcriptOnly(
+      ['run', LINK, '-w', 'small'],
+      ticking(true, {
+        fetchVideoInfo: async () => {
+          throw new ProcessingError('video-unavailable', '비공개 영상입니다.')
+        },
+      }),
+    )
+
+    expect(steps()).toEqual(['  영상 정보 조회 중…', '✗ 영상 정보 조회 (3초)'])
+    expect(output()).not.toContain('전사')
+  })
+})

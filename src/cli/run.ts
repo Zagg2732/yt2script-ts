@@ -17,6 +17,7 @@ import { loadSummarySettings, readRecentSummaryModel, saveRecentSummaryModel } f
 import { toErrorEntry } from './error-entry.js'
 import { type LogFile, writeLog } from './logger.js'
 import { missingModelGuide } from './model-guide.js'
+import { progressPrinter } from './progress.js'
 import { quotePath } from './quote.js'
 
 export interface CliEnvironment {
@@ -106,13 +107,13 @@ export async function runCli(argv: string[], environment: CliEnvironment): Promi
       event: 'run-started',
       ...attempted,
     })
-    print(
-      request.summary
-        ? '음성을 내려받아 전사하고 요약하는 중입니다.'
-        : '음성을 내려받아 전사하는 중입니다.',
-    )
+    const onProgress = progressPrinter({
+      interactive: environment.interactive,
+      print,
+      now: dependencies.now,
+    })
 
-    const { resultPath, summaryError } = await processVideo(request, dependencies)
+    const { resultPath, summaryError } = await processVideo(request, dependencies, onProgress)
     if (summaryError) {
       await log('app.log', { event: 'run-partial', ...attempted, resultPath })
       await log('error.log', { ...toErrorEntry(summaryError, attempted), event: 'summary-failed' })
