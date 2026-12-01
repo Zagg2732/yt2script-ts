@@ -51,13 +51,18 @@ export {
   type VideoInfo,
 } from './process-video.js'
 export type { RunCommand } from './run-command.js'
-export { readSavedVideo, type SavedVideo } from './saved-video.js'
+export { readSavedVideo, type SavedTranscript, type SavedVideo } from './saved-video.js'
 export {
   type SummarizeOutcome,
   type SummarizeProgress,
   type SummarizeRequest,
   summarize,
 } from './summarize.js'
+export {
+  type SummarizeSavedDependencies,
+  type SummarizeSavedRequest,
+  summarizeSaved,
+} from './summarize-saved.js'
 export { type ParsedSummary, parseSummary, SUMMARY_JSON_SCHEMA, type Summary } from './summary.js'
 export { summaryPrompt } from './summary-prompt.js'
 export { parseVideoLink, type VideoId, videoUrl } from './video-link.js'

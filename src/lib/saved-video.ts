@@ -3,14 +3,17 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
 import { ProcessingError } from './errors.js'
-import { WHISPER_MODELS } from './models.js'
+import { findWhisperModel, WHISPER_MODELS, type WhisperModelName } from './models.js'
 import type { TranscriptDocument } from './process-video.js'
 
 export interface SavedVideo {
   folder: string
   video: { id: string; title: string; url: string }
-  transcripts: TranscriptDocument[]
+  transcripts: SavedTranscript[]
 }
+
+/** processedAt은 그 대본을 만든 run의 처리 일시 */
+export type SavedTranscript = TranscriptDocument & { processedAt: string }
 
 const TRANSCRIPT = z.object({
   source: z.literal('whisper'),
@@ -24,7 +27,9 @@ const RESULT_NAME = /^result-.+\.json$/
 const VERSIONED = z.object({ formatVersion: z.number() })
 const RESULT = z.object({
   video: z.object({ id: z.string(), title: z.string(), url: z.string() }),
+  processedAt: z.string(),
 })
+type Result = z.infer<typeof RESULT> & { name: string }
 
 export async function readSavedVideo(path: string): Promise<SavedVideo> {
   const folder = resolve(path)
@@ -46,11 +51,28 @@ export async function readSavedVideo(path: string): Promise<SavedVideo> {
     throw invalid(`저장된 대본이 없습니다: ${folder}`)
   }
 
-  const video = await readVideo(
+  const [first, ...rest] = await readResults(
     folder,
     names.filter((name) => RESULT_NAME.test(name)),
   )
-  return { folder, video, transcripts }
+  return {
+    folder,
+    video: first.video,
+    transcripts: transcripts.map((transcript) => ({
+      ...transcript,
+      processedAt: processedAt(transcript.model, [first, ...rest]),
+    })),
+  }
+}
+
+/** 같은 Whisper 모델의 결과가 있으면 그 일시를, 없으면 아무 결과의 일시를 쓴다. */
+function processedAt(model: WhisperModelName, results: [Result, ...Result[]]): string {
+  const abbreviation = findWhisperModel(model)?.abbreviation
+  const own = results.find(
+    ({ name }) =>
+      name === `result-${abbreviation}.json` || name.startsWith(`result-${abbreviation}-`),
+  )
+  return (own ?? results[0]).processedAt
 }
 
 async function readTranscript(path: string): Promise<TranscriptDocument> {
@@ -61,13 +83,14 @@ async function readTranscript(path: string): Promise<TranscriptDocument> {
   }
 }
 
-/** 영상 정보는 어느 결과 JSON에서나 같으므로, 읽을 수 있는 것 하나면 된다. */
-async function readVideo(folder: string, names: string[]): Promise<SavedVideo['video']> {
+/** 읽을 수 있는 결과 JSON을 모두 돌려준다. 영상 정보는 어느 것에서나 같다. */
+async function readResults(folder: string, names: string[]): Promise<[Result, ...Result[]]> {
   if (names.length === 0) {
     throw invalid(
       `영상 정보가 든 결과 JSON(result-*.json)이 없습니다. run을 다시 실행해 주세요: ${folder}`,
     )
   }
+  const results: Result[] = []
   let otherVersion: number | undefined
   let cause: unknown
   for (const name of names.sort()) {
@@ -78,10 +101,14 @@ async function readVideo(folder: string, names: string[]): Promise<SavedVideo['v
         otherVersion = formatVersion
         continue
       }
-      return RESULT.parse(data).video
+      results.push({ name, ...RESULT.parse(data) })
     } catch (error) {
       cause = error
     }
+  }
+  const [first, ...rest] = results
+  if (first) {
+    return [first, ...rest]
   }
   if (otherVersion !== undefined) {
     throw invalid(`결과 JSON의 형식 버전(${otherVersion})이 달라 읽을 수 없습니다: ${folder}`)

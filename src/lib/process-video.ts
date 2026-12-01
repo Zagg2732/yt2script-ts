@@ -93,7 +93,7 @@ export type ProgressEvent =
 
 export type OnProgress = (event: ProgressEvent) => void
 
-type Step = <T>(stage: Stage, work: () => Promise<T>) => Promise<T>
+export type Step = <T>(stage: Stage, work: () => Promise<T>) => Promise<T>
 
 export interface Dependencies {
   checkModel: CheckModel
@@ -153,6 +153,8 @@ export type ResultDocument = SuccessResult | PartialResult | FailedResult
 
 export interface SummaryDocument extends Summary {
   model: string
+  /** 요약을 만든 시각. processedAt은 대본을 만든 처리의 시각이다. */
+  createdAt: string
   /** 형식 검사를 통과하기까지 요청한 횟수 */
   attempts: number
 }
@@ -340,11 +342,11 @@ async function createTranscript(
 }
 
 /** 어떤 이유로 실패하든 ProcessingError를 던진다. */
-function createSummary(
+export function createSummary(
   title: string,
   { segments }: Transcript,
   options: SummaryOptions,
-  { generate }: Dependencies,
+  { generate, now }: Pick<Dependencies, 'generate' | 'now'>,
   step: Step,
   onProgress: OnProgress,
 ): Promise<SummaryDocument> {
@@ -362,12 +364,12 @@ function createSummary(
             : { stage: 'summarize', state: 'retry', ...(progress as RejectedProgress) },
         ),
     )
-    return { model: options.model, attempts, ...summary }
+    return { model: options.model, createdAt: localIsoString(now()), attempts, ...summary }
   })
 }
 
 /** 단계의 진행을 알리고 실패에 단계를 붙인다. 분류하지 않은 오류는 원인을 보존해 감싼다. */
-async function inStage<T>(
+export async function inStage<T>(
   stage: Stage,
   work: () => Promise<T>,
   onProgress: OnProgress,
@@ -394,7 +396,7 @@ function toFailure(error: unknown): FailedResult['failure'] {
     : { kind: 'unexpected', message: UNEXPECTED_MESSAGE }
 }
 
-function toJson(value: unknown): string {
+export function toJson(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`
 }
 
@@ -402,7 +404,7 @@ function toTimestampedText(segments: TranscriptSegment[]): string {
   return segments.map(({ start, text }) => `[${toClock(start)}] ${text}\n`).join('')
 }
 
-async function writeAtomically(path: string, content: string): Promise<void> {
+export async function writeAtomically(path: string, content: string): Promise<void> {
   const temporaryPath = `${path}.tmp`
   await writeFile(temporaryPath, content, 'utf8')
   await rename(temporaryPath, path)

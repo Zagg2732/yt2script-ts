@@ -61,7 +61,7 @@ describe('readSavedVideo', () => {
     await expect(readSavedVideo(dirname(resultPath))).resolves.toEqual({
       folder: dirname(resultPath),
       video: VIDEO,
-      transcripts: [transcript('large-v3')],
+      transcripts: [{ ...transcript('large-v3'), processedAt: expect.any(String) }],
     })
   })
 
@@ -73,6 +73,17 @@ describe('readSavedVideo', () => {
     const saved = await readSavedVideo(folder)
 
     expect(saved.transcripts.map((item) => item.model)).toEqual(['tiny', 'large-v3'])
+  })
+
+  it('대본마다 같은 Whisper 모델 결과의 처리 일시를 붙인다', async () => {
+    await save('transcript-large.json', transcript('large-v3'))
+    await save('transcript-tiny.json', transcript('tiny'))
+    await save('result-large-gemma4_12b.json', result({ processedAt: 'large 일시' }))
+    await save('result-tiny.json', result({ processedAt: 'tiny 일시' }))
+
+    const saved = await readSavedVideo(folder)
+
+    expect(saved.transcripts.map((item) => item.processedAt)).toEqual(['tiny 일시', 'large 일시'])
   })
 
   it('읽을 수 없는 결과 JSON이 섞여 있으면 읽을 수 있는 것에서 영상 정보를 가져온다', async () => {

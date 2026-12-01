@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -608,5 +608,150 @@ describe('진행 상황', () => {
 
     expect(steps()).toEqual(['  영상 정보 조회 중…', '✗ 영상 정보 조회 (3초)'])
     expect(output()).not.toContain('전사')
+  })
+})
+
+describe('yt2script summarize', () => {
+  const ANSWER = JSON.stringify({
+    oneLine: '새 요약',
+    keyPoints: ['핵심'],
+    details: [{ start: '00:00:00', content: '세부' }],
+    terms: [{ term: '용어', description: '설명' }],
+    watchPoints: [
+      { audience: '대상', reason: '이유', scenes: [{ start: '00:00:00', description: '장면' }] },
+    ],
+    aiTech: [],
+    generalTech: [],
+  })
+
+  /** run이 대본까지 저장해 둔 것과 같은 폴더 */
+  async function savedFolder(models: [string, string][] = [['large-v3', 'large']]) {
+    const path = join(root, '저장 폴더')
+    await mkdir(path, { recursive: true })
+    for (const [model, abbreviation] of models) {
+      const segments = [{ start: 0, end: 1, text: '문장' }]
+      await writeFile(
+        join(path, `transcript-${abbreviation}.json`),
+        JSON.stringify({ source: 'whisper', model, language: 'ko', segments }),
+      )
+      await writeFile(
+        join(path, `result-${abbreviation}.json`),
+        JSON.stringify({
+          formatVersion: 1,
+          video: { id: 'jNQXAC9IVRw', title: '제목', url: LINK },
+          processedAt: '2026-11-30T10:00:00+09:00',
+        }),
+      )
+    }
+    return path
+  }
+
+  function summarizing(overrides: Partial<CliEnvironment> = {}): CliEnvironment {
+    const base = environment(overrides)
+    return { ...base, dependencies: { ...base.dependencies, generate: async () => ANSWER } }
+  }
+
+  /** 정해진 답을 차례로 하고, 받은 질문을 기록한다. */
+  function asking(answers: string[], questions: string[] = []): Partial<CliEnvironment> {
+    return {
+      interactive: true,
+      ask: async (question) => {
+        questions.push(question)
+        return answers.shift()
+      },
+    }
+  }
+
+  it('폴더와 모델을 주면 묻지 않고 요약만 저장하고, 최근 모델로 기억한다', async () => {
+    const path = await savedFolder()
+
+    const code = await runCli(
+      ['summarize', path, '--summary-model', 'gemma4:12b'],
+      summarizing({ interactive: true }),
+    )
+
+    expect(code).toBe(0)
+    expect(await readdir(path)).toContain('result-large-gemma4_12b.json')
+    expect(output()).toContain(`저장했습니다: ${join(path, 'result-large-gemma4_12b.json')}`)
+    expect(output()).toContain('AI 요약')
+    expect(await log('app.log')).toContain('summarize-succeeded')
+    expect(await readFile(join(root, 'config.json'), 'utf8')).toContain('gemma4:12b')
+  })
+
+  it('폴더와 모델을 묻고, 잘못 답하면 다시 묻고, 바로 실행하는 명령을 알려준다', async () => {
+    const path = await savedFolder()
+    // macOS 터미널에 폴더를 끌어다 놓으면 공백 앞에 \가 붙는다.
+    const dropped = path.replaceAll(' ', ' ')
+
+    const code = await runCli(
+      ['summarize'],
+      summarizing({
+        ...asking([join(root, '없음'), dropped, '2']),
+        platform: process.platform === 'win32' ? 'win32' : 'darwin',
+      }),
+    )
+
+    expect(code).toBe(0)
+    expect(output()).toContain('영상 폴더를 찾을 수 없습니다')
+    expect(output()).toContain(
+      `  yt2script summarize "${path}" --whisper-model large-v3 --summary-model qwen3:8b\n`,
+    )
+  })
+
+  it('대본이 여러 개면 어느 것인지 묻는다', async () => {
+    const path = await savedFolder([
+      ['tiny', 'tiny'],
+      ['large-v3', 'large'],
+    ])
+
+    await runCli(['summarize', path, '--summary-model', 'gemma4:12b'], summarizing(asking(['2'])))
+
+    expect(await readdir(path)).toContain('result-large-gemma4_12b.json')
+    expect(output()).toContain('1) tiny')
+  })
+
+  it('대본이 여러 개이고 터미널이 아니면 -w를 안내한다', async () => {
+    const path = await savedFolder([
+      ['tiny', 'tiny'],
+      ['large-v3', 'large'],
+    ])
+
+    expect(await runCli(['summarize', path, '--summary-model', 'g'], summarizing())).toBe(1)
+    expect(output()).toContain('--whisper-model')
+    expect(output()).toContain('tiny, large-v3')
+    expect(
+      await runCli(['summarize', path, '-w', 'tiny', '--summary-model', 'g'], summarizing()),
+    ).toBe(0)
+    expect(await readdir(path)).toContain('result-tiny-g.json')
+  })
+
+  it('대본이 없는 폴더는 모델을 묻기 전에 실패한다', async () => {
+    const questions: string[] = []
+
+    const code = await runCli(['summarize', root], summarizing(asking([], questions)))
+
+    expect(code).toBe(1)
+    expect(questions).toEqual([])
+    expect(output()).toContain('저장된 대본이 없습니다')
+  })
+
+  it('요약에 실패하면 종료 코드 1이고 에러 로그를 남긴다', async () => {
+    const path = await savedFolder()
+
+    const code = await runCli(['summarize', path, '--summary-model', 'g'], environment())
+
+    expect(code).toBe(1)
+    expect(await log('error.log')).toContain('"event":"summarize-failed"')
+    expect(output()).not.toContain('--no-summary')
+  })
+
+  it.each([
+    [['summarize'], '영상 폴더를 지정해 주세요'],
+    [['summarize', 'x', '--no-summary'], '쓸 수 없는 옵션'],
+    [['summarize', 'x', '-l', 'ko'], '쓸 수 없는 옵션'],
+    [['summarize', 'x', '-o', 'y'], '쓸 수 없는 옵션'],
+  ])('%j 는 거절한다', async (argv, message) => {
+    expect(await runCli(argv, summarizing())).toBe(1)
+    expect(output()).toContain(message)
   })
 })
