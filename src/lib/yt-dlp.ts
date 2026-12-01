@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import { ProcessingError } from './errors.js'
+import { ProcessingError, type ProcessingErrorOptions, type UnavailableReason } from './errors.js'
 import type { DownloadAudio, FetchVideoInfo, LiveStatus, VideoInfo } from './process-video.js'
 import { type RunCommand, runCommand, toExternalFailure } from './run-command.js'
 import { videoUrl } from './video-link.js'
@@ -11,24 +11,46 @@ const LIVE_STATUSES: readonly LiveStatus[] = [
   'is_upcoming',
   'post_live',
 ]
-const RESTRICTED_AVAILABILITY = new Set([
-  'private',
-  'premium_only',
-  'subscriber_only',
-  'needs_auth',
-])
+/** 볼 수 없는 이유별 yt-dlp 문구와 안내. 위에서부터 처음 맞는 것을 쓴다. */
+const UNAVAILABLE: Record<UnavailableReason, { patterns: RegExp[]; message: string }> = {
+  'members-only': {
+    patterns: [/join this channel to get access/i, /members[- ]only/i],
+    message: '채널 회원 전용 영상입니다.',
+  },
+  'removed-by-uploader': {
+    patterns: [/removed by the uploader/i],
+    message: '업로더가 삭제한 영상입니다.',
+  },
+  'removed-by-youtube': {
+    patterns: [/has been removed for violating/i],
+    message: 'YouTube 정책 위반으로 삭제된 영상입니다.',
+  },
+  private: {
+    patterns: [/private video/i, /video is private/i],
+    message: '비공개 영상입니다.',
+  },
+  'age-restricted': {
+    patterns: [/sign in to confirm your age/i],
+    message: '연령 제한 영상입니다.',
+  },
+  other: {
+    patterns: [
+      /video unavailable/i,
+      /this video is unavailable/i,
+      /this video is not available/i,
+      /has been removed/i,
+    ],
+    message: '볼 수 없는 영상입니다. 링크를 확인해 주세요.',
+  },
+}
 
-const UNAVAILABLE_MESSAGES = [
-  /video unavailable/i,
-  /this video is unavailable/i,
-  /this video is not available/i,
-  /private video/i,
-  /video is private/i,
-  /has been removed/i,
-  /sign in to confirm your age/i,
-  /members[- ]only/i,
-  /join this channel to get access/i,
-]
+/** 조회는 성공했지만 yt-dlp가 알려주는 공개 범위가 제한된 경우 */
+const RESTRICTED_AVAILABILITY = new Map<string, UnavailableReason>([
+  ['private', 'private'],
+  ['subscriber_only', 'members-only'],
+  ['premium_only', 'other'],
+  ['needs_auth', 'other'],
+])
 const UPCOMING_MESSAGES = [/live event will begin/i, /premieres in/i]
 
 const COMMON_ARGS = [
@@ -39,9 +61,6 @@ const COMMON_ARGS = [
   '--js-runtimes',
   `node:${process.execPath}`,
 ]
-
-const UNAVAILABLE =
-  '볼 수 없는 영상입니다. 삭제, 비공개, 연령 제한, 회원 전용, 지역 제한 영상은 처리할 수 없습니다.'
 
 export function createYtDlpVideoInfoFetcher(run: RunCommand = runCommand): FetchVideoInfo {
   return async (videoId) => {
@@ -107,12 +126,21 @@ function parseVideoInfo(stdout: string): VideoInfo {
   ) {
     throw new ProcessingError('unexpected', 'yt-dlp의 출력에 영상 제목이 없습니다.')
   }
-  if ('availability' in data && RESTRICTED_AVAILABILITY.has(String(data.availability))) {
-    throw new ProcessingError('video-unavailable', UNAVAILABLE)
+  const restricted =
+    'availability' in data ? RESTRICTED_AVAILABILITY.get(String(data.availability)) : undefined
+  if (restricted) {
+    throw unavailable(restricted)
   }
   const reported = 'live_status' in data ? data.live_status : undefined
   const liveStatus = LIVE_STATUSES.find((status) => status === reported) ?? 'not_live'
   return { title: data.title, liveStatus }
+}
+
+function unavailable(reason: UnavailableReason, options?: ProcessingErrorOptions): ProcessingError {
+  return new ProcessingError('video-unavailable', UNAVAILABLE[reason].message, {
+    ...options,
+    reason,
+  })
 }
 
 function toProcessingError(
@@ -145,8 +173,11 @@ function toProcessingError(
       options,
     )
   }
-  if (matches(UNAVAILABLE_MESSAGES)) {
-    return new ProcessingError('video-unavailable', UNAVAILABLE, options)
+  const reason = (Object.keys(UNAVAILABLE) as UnavailableReason[]).find((key) =>
+    matches(UNAVAILABLE[key].patterns),
+  )
+  if (reason) {
+    return unavailable(reason, options)
   }
   return new ProcessingError(
     'unexpected',

@@ -1,10 +1,12 @@
-import { readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   createYtDlpAudioDownloader,
   createYtDlpVideoInfoFetcher,
   parseVideoLink,
+  processVideo,
 } from '../src/lib/index.js'
 
 const id = parseVideoLink('https://youtu.be/Mfr8_YSO4U4')
@@ -30,14 +32,42 @@ describe('yt-dlp 출력 해석', () => {
     })
   })
 
-  it.each(['unavailable', 'age-restricted', 'removed', 'members-only'])(
-    '%s 오류는 볼 수 없는 영상이다',
-    async (name) => {
-      const fetchVideoInfo = failingWith({ code: 1, stderr: await fixture(`${name}.stderr.txt`) })
+  // 저장해 둔 문구는 모두 실제 yt-dlp 2026.11.23이 해당 영상에 돌려준 것이다.
+  it.each([
+    ['members-only', 'members-only', '채널 회원 전용 영상입니다.'], // g6SUu9Kd6So
+    ['removed-by-uploader', 'removed-by-uploader', '업로더가 삭제한 영상입니다.'], // GIE5IlnuQ2Y
+    ['private', 'private', '비공개 영상입니다.'], // 3zwzT_uEOf4
+    ['removed', 'removed-by-youtube', 'YouTube 정책 위반으로 삭제된 영상입니다.'], // 6SJNVb0GnPI
+    ['age-restricted', 'age-restricted', '연령 제한 영상입니다.'], // Tq92D6wQ1mg
+    ['unavailable', 'other', '볼 수 없는 영상입니다. 링크를 확인해 주세요.'], // 없는 ID
+  ])('%s 원문은 %s 이유로 알리고 아무것도 만들지 않는다', async (name, reason, message) => {
+    const stderr = await fixture(`${name}.stderr.txt`)
+    const outputDir = await mkdtemp(join(tmpdir(), 'yt2script-unavailable-'))
+    const unused = async (): Promise<never> => {
+      throw new Error('조회에서 끝나야 합니다')
+    }
 
-      await expect(fetchVideoInfo(id)).rejects.toMatchObject({ kind: 'video-unavailable' })
-    },
-  )
+    const processing = processVideo(
+      { link: 'https://youtu.be/Mfr8_YSO4U4', whisperModel: 'small', outputDir },
+      {
+        fetchVideoInfo: failingWith({ code: 1, stderr }),
+        downloadAudio: unused,
+        convertToWav: unused,
+        transcribe: unused,
+        now: () => new Date(),
+      },
+    )
+
+    await expect(processing).rejects.toMatchObject({
+      kind: 'video-unavailable',
+      reason,
+      message,
+      stage: 'fetch-video-info',
+      external: { stderr: stderr.trim() },
+    })
+    expect(await readdir(outputDir)).toEqual([])
+    await rm(outputDir, { recursive: true, force: true })
+  })
 
   it('우리가 분류해도 yt-dlp가 돌려준 내용을 그대로 담는다', async () => {
     const stderr = await fixture('members-only.stderr.txt')
@@ -53,10 +83,15 @@ describe('yt-dlp 출력 해석', () => {
     })
   })
 
-  it('접근이 제한된 영상은 수집하지 않는다', async () => {
-    const stdout = JSON.stringify({ title: '회원 전용 영상', availability: 'subscriber_only' })
+  it.each([
+    ['private', 'private'],
+    ['subscriber_only', 'members-only'],
+    ['premium_only', 'other'],
+    ['needs_auth', 'other'],
+  ])('조회에 성공해도 공개 범위가 %s 이면 %s 이유로 거절한다', async (availability, reason) => {
+    const stdout = JSON.stringify({ title: '제한 영상', availability })
 
-    await expect(printing(stdout)(id)).rejects.toMatchObject({ kind: 'video-unavailable' })
+    await expect(printing(stdout)(id)).rejects.toMatchObject({ kind: 'video-unavailable', reason })
   })
 
   it('yt-dlp가 설치되어 있지 않으면 진행할 수 없다', async () => {

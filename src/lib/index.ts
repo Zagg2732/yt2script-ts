@@ -1,4 +1,10 @@
-export { type ExternalFailure, type FailureKind, ProcessingError, type Stage } from './errors.js'
+export {
+  type ExternalFailure,
+  type FailureKind,
+  ProcessingError,
+  type Stage,
+  type UnavailableReason,
+} from './errors.js'
 export { createFfmpegWavConverter } from './ffmpeg.js'
 export { parseLanguage } from './language.js'
 export {
