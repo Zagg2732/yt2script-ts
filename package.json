@@ -17,6 +17,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "lint": "biome check",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
