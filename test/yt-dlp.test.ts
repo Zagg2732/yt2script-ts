@@ -30,7 +30,7 @@ describe('yt-dlp 출력 해석', () => {
     })
   })
 
-  it.each(['unavailable', 'age-restricted', 'removed'])(
+  it.each(['unavailable', 'age-restricted', 'removed', 'members-only'])(
     '%s 오류는 볼 수 없는 영상이다',
     async (name) => {
       const fetchVideoInfo = failingWith({ code: 1, stderr: await fixture(`${name}.stderr.txt`) })
