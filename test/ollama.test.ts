@@ -93,10 +93,11 @@ describe('Ollama 요청', () => {
     // 두 문구는 실제 Ollama 0.40.19의 HTTP 400 응답이다.
     '{"error":"request (16732 tokens) exceeds the available context size (2048 tokens), try increasing it"}',
     '{"error":"the prompt is longer than the context length currently available to the model"}',
-  ])('입력이 context를 넘으면 그 이유를 알린다: %s', async (body) => {
+  ])('입력이 context를 넘으면 현재 설정값과 함께 알린다: %s', async (body) => {
     await expect(responding(body, 400).generate(request)).rejects.toMatchObject({
       kind: 'summary-failed',
-      message: expect.stringContaining('context'),
+      message: `대본이 context 설정값보다 큽니다.
+* 현재 설정값: ${request.contextLength}`,
       external: { tool: 'ollama', exitCode: 400, stderr: body },
     })
   })
