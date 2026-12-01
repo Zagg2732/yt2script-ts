@@ -33,6 +33,7 @@ function downloading(content: string): Dependencies['downloadAudio'] {
 function dependencies(info: Partial<VideoInfo> = {}): Dependencies {
   return {
     downloadAudio: downloading('audio'),
+    convertToWav: async (_audioPath, wavPath) => writeFile(wavPath, 'wav'),
     fetchVideoInfo: async () => ({ title: '유튜브 영상', liveStatus: 'not_live', ...info }),
     now: () => NOW,
   }
@@ -70,6 +71,48 @@ describe('processVideo', () => {
     })
 
     expect(await readFile(join(dirname(resultPath), 'audio.webm'), 'utf8')).toBe('second')
+  })
+
+  it('내려받은 음성을 변환한 뒤 WAV는 지우고 원본은 남긴다', async () => {
+    let converted: string | undefined
+    const { resultPath } = await processVideo(request(), {
+      ...dependencies(),
+      convertToWav: async (audioPath, wavPath) => {
+        converted = await readFile(audioPath, 'utf8')
+        await writeFile(wavPath, 'wav')
+      },
+    })
+
+    expect(converted).toBe('audio')
+    expect(await readdir(dirname(resultPath))).toEqual(['audio.webm', 'result-small.json'])
+  })
+
+  it('원본이 WAV여도 지우지 않는다', async () => {
+    const { resultPath } = await processVideo(request(), {
+      ...dependencies(),
+      downloadAudio: async (_videoId, folder) => {
+        const path = join(folder, 'audio.wav')
+        await writeFile(path, 'original')
+        return path
+      },
+    })
+
+    expect(await readFile(join(dirname(resultPath), 'audio.wav'), 'utf8')).toBe('original')
+  })
+
+  it('변환에 실패하면 만들다 만 WAV를 지우고 결과 JSON을 남기지 않는다', async () => {
+    const { resultPath } = await processVideo(request(), dependencies())
+    const failing: Dependencies = {
+      ...dependencies(),
+      convertToWav: async (_audioPath, wavPath) => {
+        await writeFile(wavPath, 'partial')
+        throw new Error('broken audio')
+      },
+    }
+
+    await expect(processVideo(request(), failing)).rejects.toThrow('broken audio')
+
+    expect(await readdir(dirname(resultPath))).toEqual(['audio.webm'])
   })
 
   it('음성을 내려받지 못하면 실패하고 이전 결과 JSON도 남지 않는다', async () => {

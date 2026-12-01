@@ -17,9 +17,13 @@ export type FetchVideoInfo = (videoId: VideoId) => Promise<VideoInfo>
 /** 원본 음성을 folder에 새로 내려받고 그 파일 경로를 돌려준다. */
 export type DownloadAudio = (videoId: VideoId, folder: string) => Promise<string>
 
+/** audioPath의 음성을 전사용 WAV로 wavPath에 만든다. */
+export type ConvertToWav = (audioPath: string, wavPath: string) => Promise<void>
+
 export interface Dependencies {
   fetchVideoInfo: FetchVideoInfo
   downloadAudio: DownloadAudio
+  convertToWav: ConvertToWav
   now: () => Date
 }
 
@@ -75,7 +79,14 @@ export async function processVideo(
   const resultPath = join(folder, `result-${model.abbreviation}.json`)
   await mkdir(folder, { recursive: true })
   await rm(resultPath, { force: true })
-  await dependencies.downloadAudio(videoId, folder)
+  const audioPath = await dependencies.downloadAudio(videoId, folder)
+  // 원본이 audio.wav여도 덮어쓰거나 지우지 않도록 다른 이름을 쓴다.
+  const wavPath = join(folder, 'transcription.wav')
+  try {
+    await dependencies.convertToWav(audioPath, wavPath)
+  } finally {
+    await rm(wavPath, { force: true })
+  }
 
   const result: ResultDocument = {
     formatVersion: 1,

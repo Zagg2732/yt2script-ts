@@ -36,6 +36,7 @@ function environment(overrides: Partial<CliEnvironment> = {}): CliEnvironment {
     dependencies: {
       fetchVideoInfo: async () => ({ title: '제목', liveStatus: 'not_live' }),
       downloadAudio,
+      convertToWav: async () => {},
       now: () => new Date(2026, 10, 30, 12, 0, 0),
     },
     defaultOutputDir: join(root, 'output'),
@@ -120,6 +121,7 @@ describe('yt2script run', () => {
     const failing = environment({
       dependencies: {
         downloadAudio,
+        convertToWav: async () => {},
         fetchVideoInfo: async () => {
           throw new ProcessingError('video-unavailable', '볼 수 없는 영상입니다.', {
             cause: 'ERROR: gone',

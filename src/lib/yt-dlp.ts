@@ -1,26 +1,8 @@
-import { execFile } from 'node:child_process'
 import { resolve } from 'node:path'
-import { promisify } from 'node:util'
 import { ProcessingError } from './errors.js'
 import type { DownloadAudio, FetchVideoInfo, LiveStatus, VideoInfo } from './process-video.js'
+import { type RunCommand, runCommand } from './run-command.js'
 import { videoUrl } from './video-link.js'
-
-export type RunCommand = (
-  command: string,
-  args: string[],
-  options?: { cwd: string },
-) => Promise<{ stdout: string }>
-
-const execFileAsync = promisify(execFile)
-const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
-
-const runCommand: RunCommand = (command, args, options) =>
-  execFileAsync(command, args, {
-    ...options,
-    encoding: 'utf8',
-    maxBuffer: MAX_OUTPUT_BYTES,
-    windowsHide: true,
-  })
 
 const LIVE_STATUSES: readonly LiveStatus[] = [
   'not_live',
