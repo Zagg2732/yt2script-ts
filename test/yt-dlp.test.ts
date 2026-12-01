@@ -55,6 +55,7 @@ describe('yt-dlp 출력 해석', () => {
         downloadAudio: unused,
         convertToWav: unused,
         transcribe: unused,
+        checkSummaryModel: unused,
         generate: unused,
         now: () => new Date(),
       },

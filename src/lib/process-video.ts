@@ -52,6 +52,9 @@ export type Transcribe = (
 /** 모델을 쓸 수 없으면 ProcessingError를 던진다. */
 export type CheckModel = (model: WhisperModelName) => Promise<void>
 
+/** 요약 모델을 쓸 수 없으면 ProcessingError를 던진다. */
+export type CheckSummaryModel = (model: string) => Promise<void>
+
 export interface GenerateRequest {
   model: string
   prompt: string
@@ -69,7 +72,8 @@ export interface Dependencies {
   downloadAudio: DownloadAudio
   convertToWav: ConvertToWav
   transcribe: Transcribe
-  /** 요약을 요청하지 않으면 부르지 않는다. */
+  /** 요약을 요청하지 않으면 아래 둘은 부르지 않는다. */
+  checkSummaryModel: CheckSummaryModel
   generate: GenerateAnswer
   now: () => Date
 }
@@ -160,7 +164,12 @@ export async function processVideo(
   const language = parseLanguage(request.language)
   const startedAt = dependencies.now()
 
-  await inStage('check-model', () => dependencies.checkModel(model.name))
+  await inStage('check-model', async () => {
+    await dependencies.checkModel(model.name)
+    if (request.summary) {
+      await dependencies.checkSummaryModel(request.summary.model)
+    }
+  })
 
   const info = await inStage('fetch-video-info', async () => {
     const fetched = await dependencies.fetchVideoInfo(videoId)

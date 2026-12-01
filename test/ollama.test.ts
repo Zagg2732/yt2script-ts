@@ -1,6 +1,11 @@
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
-import { createOllamaGenerator, listOllamaModels, summaryPrompt } from '../src/lib/index.js'
+import {
+  createOllamaGenerator,
+  createOllamaModelCheck,
+  listOllamaModels,
+  summaryPrompt,
+} from '../src/lib/index.js'
 
 const request = {
   model: 'gemma4:12b',
@@ -100,6 +105,24 @@ describe('Ollama 요청', () => {
     const { fetch } = responding('{"models":[{"name":"gemma4:12b"},{"name":"qwen3:8b"}]}')
 
     expect(await listOllamaModels({ fetch })).toEqual(['gemma4:12b', 'qwen3:8b'])
+  })
+})
+
+describe('요약 모델 확인', () => {
+  const { fetch } = responding('{"models":[{"name":"gemma4:12b"},{"name":"llama3:latest"}]}')
+  const check = createOllamaModelCheck({ fetch })
+
+  it.each(['gemma4:12b', 'llama3:latest', 'llama3'])('설치된 %s 는 통과한다', async (model) => {
+    await expect(check(model)).resolves.toBeUndefined()
+  })
+
+  it.each(['gemma4', 'qwen3:8b'])('없는 %s 는 설치된 모델과 받는 법을 알린다', async (model) => {
+    await expect(check(model)).rejects.toMatchObject({
+      kind: 'tool-missing',
+      message: expect.stringContaining(
+        `설치된 모델: gemma4:12b, llama3:latest\n받으려면: ollama pull ${model}`,
+      ),
+    })
   })
 })
 

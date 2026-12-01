@@ -4,10 +4,12 @@ import { fileURLToPath } from 'node:url'
 import {
   createFfmpegWavConverter,
   createOllamaGenerator,
+  createOllamaModelCheck,
   createWhisperModelCheck,
   createWhisperTranscriber,
   createYtDlpAudioDownloader,
   createYtDlpVideoInfoFetcher,
+  listOllamaModels,
 } from '../lib/index.js'
 import { runCli } from './run.js'
 
@@ -42,12 +44,17 @@ process.exitCode = await runCli(process.argv.slice(2), {
     downloadAudio: createYtDlpAudioDownloader(),
     convertToWav: createFfmpegWavConverter(),
     transcribe: createWhisperTranscriber(projectPath('models')),
+    checkSummaryModel: createOllamaModelCheck(),
     generate: createOllamaGenerator(),
     now: () => new Date(),
   },
   defaultOutputDir: projectPath('output'),
   logsDir: projectPath('logs'),
   platform: process.platform,
+  listSummaryModels: () => listOllamaModels(),
+  envPath: projectPath('.env'),
+  configPath: projectPath('config.json'),
+  environmentVariables: process.env,
 })
 
 readline?.close()

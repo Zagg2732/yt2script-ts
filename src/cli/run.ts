@@ -8,10 +8,12 @@ import {
   parseLanguage,
   parseVideoLink,
   processVideo,
+  type SummaryOptions,
   videoUrl,
   WHISPER_MODELS,
   type WhisperModelName,
 } from '../lib/index.js'
+import { loadSummarySettings, readRecentSummaryModel, saveRecentSummaryModel } from './config.js'
 import { toErrorEntry } from './error-entry.js'
 import { type LogFile, writeLog } from './logger.js'
 import { missingModelGuide } from './model-guide.js'
@@ -27,6 +29,10 @@ export interface CliEnvironment {
   defaultOutputDir: string
   logsDir: string
   platform: NodeJS.Platform
+  listSummaryModels: () => Promise<string[]>
+  envPath: string
+  configPath: string
+  environmentVariables: Record<string, string | undefined>
 }
 
 interface Arguments {
@@ -35,6 +41,8 @@ interface Arguments {
   whisperModel?: string | undefined
   output?: string | undefined
   language?: string | undefined
+  summaryModel?: string | undefined
+  noSummary?: boolean | undefined
 }
 
 class Cancelled extends Error {}
@@ -42,17 +50,30 @@ class Cancelled extends Error {}
 const MODEL_NAMES = WHISPER_MODELS.map((model) => model.name).join(', ')
 
 const USAGE = `사용법:
-  yt2script run <영상링크> --whisper-model <이름> [--language <코드>] [--output <폴더>]
+  yt2script run <영상링크> --whisper-model <이름> [--summary-model <이름> | --no-summary]
+                [--language <코드>] [--output <폴더>]
   yt2script run                     하나씩 물어봅니다
 
 옵션:
   -w, --whisper-model <이름>        ${MODEL_NAMES}
+      --summary-model <이름>        Ollama 요약 모델 (생략하면 최근에 쓴 모델)
+      --no-summary                  요약 없이 대본만 만듭니다
   -l, --language <코드>             영상에서 말하는 언어. ko, en 등 (기본: 자동 감지)
   -o, --output <폴더>               저장 위치 (기본: 프로젝트 폴더의 output)
   -h, --help                        이 안내를 보여줍니다`
 
 export async function runCli(argv: string[], environment: CliEnvironment): Promise<number> {
-  const { print, printError, dependencies, logsDir } = environment
+  const { print, printError, logsDir, configPath } = environment
+  // 요약 모델이 확인된 직후에 최근 모델로 기억한다. 뒤 단계가 실패해도 선택은 남는다.
+  const dependencies: Dependencies = {
+    ...environment.dependencies,
+    checkSummaryModel: async (model) => {
+      await environment.dependencies.checkSummaryModel(model)
+      await saveRecentSummaryModel(configPath, model).catch((error) => {
+        printError(`최근 요약 모델을 저장하지 못했습니다: ${String(error)}`)
+      })
+    },
+  }
   const log = async (file: LogFile, entry: Record<string, unknown>) => {
     try {
       await writeLog(logsDir, file, dependencies.now(), entry)
@@ -74,6 +95,7 @@ export async function runCli(argv: string[], environment: CliEnvironment): Promi
       link: args.link,
       whisperModel: args.whisperModel,
       language: args.language,
+      summaryModel: args.summaryModel,
     }
 
     const request = await completeRequest(args, environment)
@@ -84,9 +106,21 @@ export async function runCli(argv: string[], environment: CliEnvironment): Promi
       event: 'run-started',
       ...attempted,
     })
-    print('음성을 내려받아 전사하는 중입니다.')
+    print(
+      request.summary
+        ? '음성을 내려받아 전사하고 요약하는 중입니다.'
+        : '음성을 내려받아 전사하는 중입니다.',
+    )
 
-    const { resultPath } = await processVideo(request, dependencies)
+    const { resultPath, summaryError } = await processVideo(request, dependencies)
+    if (summaryError) {
+      await log('app.log', { event: 'run-partial', ...attempted, resultPath })
+      await log('error.log', { ...toErrorEntry(summaryError, attempted), event: 'summary-failed' })
+      printError(`대본은 저장했지만 요약에 실패했습니다. ${summaryError.message}`)
+      printError(`에러 로그: ${join(logsDir, 'error.log')}`)
+      print(`저장했습니다: ${resultPath}`)
+      return 2
+    }
     await log('app.log', {
       event: 'run-succeeded',
       ...attempted,
@@ -105,6 +139,10 @@ export async function runCli(argv: string[], environment: CliEnvironment): Promi
     const entry = toErrorEntry(error, attempted)
     const missing = error instanceof ProcessingError ? error.missingModel : undefined
     printError(missing ? missingModelGuide(missing, environment.platform) : entry.handled.message)
+    // Whisper 모델은 있는데 시작 전 확인에서 걸렸다면 요약 쪽 문제다.
+    if (!missing && entry.handled.stage === 'check-model' && attempted.summary) {
+      printError('요약 없이 대본만 만들려면 --no-summary를 붙여 주세요.')
+    }
     printError(`에러 로그: ${join(logsDir, 'error.log')}`)
     await log('error.log', entry)
     return 1
@@ -124,6 +162,12 @@ function parseOptions(argv: string[]) {
         language: {
           type: 'string',
           short: 'l',
+        },
+        'summary-model': {
+          type: 'string',
+        },
+        'no-summary': {
+          type: 'boolean',
         },
         output: {
           type: 'string',
@@ -159,6 +203,8 @@ function readArguments(argv: string[]): Arguments {
     whisperModel: values['whisper-model'],
     output: values.output,
     language: values.language,
+    summaryModel: values['summary-model'],
+    noSummary: values['no-summary'],
   }
 }
 
@@ -172,6 +218,8 @@ async function completeRequest(
   const givenModel = args.whisperModel === undefined ? undefined : requireModel(args.whisperModel)
   const givenOutput = args.output === undefined ? undefined : resolve(args.output)
   const givenLanguage = parseLanguage(args.language)
+  // 질문에 다 답한 뒤에 요약 설정 때문에 실패하지 않도록 먼저 정한다.
+  const summary = await resolveSummary(args, environment)
 
   if (args.link !== undefined && givenModel !== undefined) {
     return {
@@ -179,6 +227,7 @@ async function completeRequest(
       whisperModel: givenModel,
       language: givenLanguage,
       outputDir: givenOutput ?? environment.defaultOutputDir,
+      summary,
     }
   }
   if (!environment.interactive) {
@@ -200,11 +249,42 @@ async function completeRequest(
         )
       : givenLanguage
   const outputDir = givenOutput ?? (await askOutputDir(environment))
-  const request = { link, whisperModel, language, outputDir }
+  const request = { link, whisperModel, language, outputDir, summary }
 
   environment.print('\n다음에 바로 실행하려면 아래 명령을 입력해 주세요.')
   environment.print(`  ${directCommand(request, environment.defaultOutputDir)}\n`)
   return request
+}
+
+async function resolveSummary(
+  args: Arguments,
+  environment: CliEnvironment,
+): Promise<SummaryOptions | undefined> {
+  if (args.noSummary) {
+    if (args.summaryModel !== undefined) {
+      throw new ProcessingError(
+        'invalid-input',
+        '--summary-model과 --no-summary는 함께 쓸 수 없습니다.',
+      )
+    }
+    return undefined
+  }
+  let model = args.summaryModel?.trim()
+  if (!model) {
+    model = await readRecentSummaryModel(environment.configPath)
+    if (!model) {
+      const installed = await environment.listSummaryModels()
+      throw new ProcessingError(
+        'invalid-input',
+        `요약 모델을 지정해 주세요: --summary-model <이름>
+설치된 모델: ${installed.join(', ') || '없음'}
+요약 없이 대본만 만들려면 --no-summary를 붙여 주세요.`,
+      )
+    }
+    environment.print(`요약 모델: ${model} (최근 사용)`)
+  }
+  const settings = await loadSummarySettings(environment.envPath, environment.environmentVariables)
+  return { model, ...settings }
 }
 
 function readLink(answer: string): string {
@@ -274,7 +354,8 @@ function unquote(text: string): string {
 function directCommand(request: ProcessRequest, defaultOutputDir: string): string {
   const url = videoUrl(parseVideoLink(request.link))
   const language = request.language ? ` --language ${request.language}` : ''
-  const command = `yt2script run "${url}" --whisper-model ${request.whisperModel}${language}`
+  const summary = request.summary ? ` --summary-model ${request.summary.model}` : ' --no-summary'
+  const command = `yt2script run "${url}" --whisper-model ${request.whisperModel}${language}${summary}`
   if (request.outputDir === defaultOutputDir) {
     return command
   }

@@ -57,6 +57,7 @@ function dependencies(info: Partial<VideoInfo> = {}): Dependencies {
       ],
     }),
     fetchVideoInfo: async () => ({ title: '유튜브 영상', liveStatus: 'not_live', ...info }),
+    checkSummaryModel: async () => {},
     generate: async () => ANSWER,
     now: () => NOW,
   }
@@ -536,6 +537,22 @@ Claude
 
     expect(called).toBe(false)
     expect(outcome.result.status).toBe('partial')
+  })
+
+  it('요약 모델이 없으면 내려받기 전에 끝나고 아무것도 만들지 않는다', async () => {
+    const asked: string[] = []
+    await expect(
+      processVideo(summarized(), {
+        ...dependencies(),
+        checkSummaryModel: async (model) => {
+          asked.push(model)
+          throw new ProcessingError('tool-missing', '요약 모델 없음')
+        },
+      }),
+    ).rejects.toMatchObject({ stage: 'check-model', message: '요약 모델 없음' })
+
+    expect(asked).toEqual(['gemma4:12b'])
+    expect(await readdir(outputDir)).toEqual([])
   })
 
   it('전사에 실패하면 요약하지 않고 모델 이름이 붙은 결과에 실패를 남긴다', async () => {

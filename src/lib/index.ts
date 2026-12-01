@@ -16,6 +16,7 @@ export {
 } from './models.js'
 export {
   createOllamaGenerator,
+  createOllamaModelCheck,
   listOllamaModels,
   OLLAMA_URL,
   type OllamaOptions,
@@ -23,6 +24,7 @@ export {
 export { localIsoString } from './output-names.js'
 export {
   type CheckModel,
+  type CheckSummaryModel,
   type ConvertToWav,
   type Dependencies,
   type DownloadAudio,

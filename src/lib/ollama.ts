@@ -1,5 +1,5 @@
 import { type ExternalFailure, ProcessingError } from './errors.js'
-import type { GenerateAnswer } from './process-video.js'
+import type { CheckSummaryModel, GenerateAnswer } from './process-video.js'
 
 export const OLLAMA_URL = 'http://localhost:11434'
 
@@ -14,6 +14,22 @@ export async function listOllamaModels(options: OllamaOptions = {}): Promise<str
   const response = await request(options, '/api/tags', [])
   const data = (await response.json()) as { models?: { name?: unknown }[] }
   return (data.models ?? []).flatMap(({ name }) => (typeof name === 'string' ? [name] : []))
+}
+
+export function createOllamaModelCheck(options: OllamaOptions = {}): CheckSummaryModel {
+  return async (model) => {
+    const installed = await listOllamaModels(options)
+    // 태그를 생략한 이름은 Ollama에서 latest를 가리킨다.
+    const wanted = model.includes(':') ? model : `${model}:latest`
+    if (!installed.includes(wanted)) {
+      throw new ProcessingError(
+        'tool-missing',
+        `Ollama에 요약 모델이 없습니다: ${model}
+설치된 모델: ${installed.join(', ') || '없음'}
+받으려면: ollama pull ${model}`,
+      )
+    }
+  }
 }
 
 export function createOllamaGenerator(options: OllamaOptions = {}): GenerateAnswer {

@@ -39,12 +39,17 @@ function environment(overrides: Partial<CliEnvironment> = {}): CliEnvironment {
       downloadAudio,
       convertToWav: async () => {},
       transcribe: async () => ({ language: 'ko', segments: [] }),
+      checkSummaryModel: async () => {},
       generate: async () => '',
       now: () => new Date(2026, 10, 30, 12, 0, 0),
     },
     defaultOutputDir: join(root, 'output'),
     logsDir: join(root, 'logs'),
     platform: 'linux',
+    listSummaryModels: async () => ['gemma4:12b', 'qwen3:8b'],
+    envPath: join(root, '.env'),
+    configPath: join(root, 'config.json'),
+    environmentVariables: {},
     ...overrides,
   }
 }
@@ -53,13 +58,17 @@ function answering(...answers: (string | undefined)[]): CliEnvironment {
   return environment({ interactive: true, ask: async () => answers.shift() })
 }
 
+/** 대본만 만드는 실행. 요약과 무관한 동작을 확인할 때 쓴다. */
+const transcriptOnly = (argv: string[], given: CliEnvironment) =>
+  runCli([...argv, '--no-summary'], given)
+
 const output = () => printed.join('\n')
 const log = (file: string) => readFile(join(root, 'logs', file), 'utf8')
 const folder = (dir: string) => join(root, dir, '20261130', 'jNQXAC9IVRw_제목')
 
 describe('yt2script run', () => {
   it('링크와 모델을 주면 묻지 않고 저장하고 일반 로그를 남긴다', async () => {
-    const code = await runCli(
+    const code = await transcriptOnly(
       ['run', LINK, '--whisper-model', 'small'],
       environment({ interactive: true }),
     )
@@ -71,13 +80,13 @@ describe('yt2script run', () => {
   })
 
   it('--output으로 저장 위치를 바꾼다', async () => {
-    await runCli(['run', LINK, '-w', 'tiny', '-o', join(root, 'elsewhere')], environment())
+    await transcriptOnly(['run', LINK, '-w', 'tiny', '-o', join(root, 'elsewhere')], environment())
 
     expect(await readdir(folder('elsewhere'))).toContain('result-tiny.json')
   })
 
   it('빠진 값을 묻고, 잘못 답하면 다시 묻고, 바로 실행하는 명령을 알려준다', async () => {
-    const code = await runCli(['run'], answering('아무거나', LINK, 'huge', '3', '', ''))
+    const code = await transcriptOnly(['run'], answering('아무거나', LINK, 'huge', '3', '', ''))
 
     expect(code).toBe(0)
     expect(await readdir(folder('output'))).toContain('result-small.json')
@@ -87,21 +96,21 @@ describe('yt2script run', () => {
     expect(output()).toContain('링크가 아닙니다')
     expect(output()).toContain('지원하지 않는 Whisper 모델입니다: huge')
     expect(printed).toContain(
-      '  yt2script run "https://www.youtube.com/watch?v=jNQXAC9IVRw" --whisper-model small\n',
+      '  yt2script run "https://www.youtube.com/watch?v=jNQXAC9IVRw" --whisper-model small --no-summary\n',
     )
   })
 
   it('직접 입력한 저장 폴더는 알려주는 명령에도 담는다', async () => {
     const chosen = join(root, '내 폴더')
 
-    await runCli(['run', LINK], answering('base', '', `"${chosen}"`))
+    await transcriptOnly(['run', LINK], answering('base', '', `"${chosen}"`))
 
     expect(await readdir(folder('내 폴더'))).toContain('result-base.json')
-    expect(output()).toContain(`--whisper-model base --output "${chosen}"`)
+    expect(output()).toContain(`--whisper-model base --no-summary --output "${chosen}"`)
   })
 
   it('언어를 묻고, 잘못 답하면 다시 묻고, 알려주는 명령에도 담는다', async () => {
-    await runCli(['run', LINK], answering('base', '한국어', 'KO', ''))
+    await transcriptOnly(['run', LINK], answering('base', '한국어', 'KO', ''))
 
     expect(output()).toContain('언어 코드가 잘못되었습니다')
     expect(output()).toContain('--whisper-model base --language ko')
@@ -114,7 +123,7 @@ describe('yt2script run', () => {
   ])('언어 옵션 %j 는 전사에 %s 로 전달된다', async (options, expected) => {
     const languages: (string | undefined)[] = []
     const base = environment()
-    const code = await runCli(['run', LINK, '-w', 'small', ...options], {
+    const code = await transcriptOnly(['run', LINK, '-w', 'small', ...options], {
       ...base,
       dependencies: {
         ...base.dependencies,
@@ -139,7 +148,7 @@ describe('yt2script run', () => {
       const path = join(root, '모델 폴더', `ggml-${name}.bin`)
       const url = `https://example.test/ggml-${name}.bin`
       const base = environment({ platform })
-      const code = await runCli(['run', LINK, '-w', name], {
+      const code = await transcriptOnly(['run', LINK, '-w', name], {
         ...base,
         dependencies: {
           ...base.dependencies,
@@ -159,12 +168,12 @@ describe('yt2script run', () => {
   )
 
   it('입력 도중 취소하면 종료 코드 1이다', async () => {
-    expect(await runCli(['run'], answering(undefined))).toBe(1)
+    expect(await transcriptOnly(['run'], answering(undefined))).toBe(1)
     expect(output()).toContain('취소')
   })
 
   it('터미널이 아니면 묻지 않고 실패한다', async () => {
-    expect(await runCli(['run', LINK], environment())).toBe(1)
+    expect(await transcriptOnly(['run', LINK], environment())).toBe(1)
     expect(output()).toContain('모두 지정해 주세요')
   })
 
@@ -174,7 +183,7 @@ describe('yt2script run', () => {
     [['run', LINK, '--nope'], '옵션이 잘못'],
     [['go'], '명령이 잘못'],
   ])('%j 는 실패하고 에러 로그를 남긴다', async (argv, message) => {
-    expect(await runCli(argv, environment())).toBe(1)
+    expect(await transcriptOnly(argv, environment())).toBe(1)
     expect(output()).toContain(message)
     expect(await log('error.log')).toContain('"handled":{"kind":"invalid-input"')
   })
@@ -209,8 +218,8 @@ describe('yt2script run', () => {
       }),
     )
 
-    await runCli(['run', LINK, '-w', 'small'], failing)
-    await runCli(['run', LINK, '-w', 'small'], failing)
+    await transcriptOnly(['run', LINK, '-w', 'small'], failing)
+    await transcriptOnly(['run', LINK, '-w', 'small'], failing)
 
     const entries = await errorEntries()
     expect(entries).toHaveLength(2)
@@ -230,7 +239,10 @@ describe('yt2script run', () => {
   })
 
   it('외부 프로그램과 무관한 실패는 external이 null이고 원인의 stack을 남긴다', async () => {
-    await runCli(['run', LINK, '-w', 'small'], failingWith('transcribe', new TypeError('bug here')))
+    await transcriptOnly(
+      ['run', LINK, '-w', 'small'],
+      failingWith('transcribe', new TypeError('bug here')),
+    )
 
     const [entry] = await errorEntries()
     expect(entry.handled).toMatchObject({ kind: 'unexpected', stage: 'transcribe' })
@@ -246,7 +258,7 @@ describe('yt2script run', () => {
       '    at bad (file:///C:/%E0%A4/b.js:3:4)',
     ].join('\n')
 
-    await runCli(['run', LINK, '-w', 'small'], failingWith('transcribe', error))
+    await transcriptOnly(['run', LINK, '-w', 'small'], failingWith('transcribe', error))
 
     const [entry] = await errorEntries()
     expect(entry.stack.split('\n')).toEqual([
@@ -261,14 +273,170 @@ describe('yt2script run', () => {
       cause: '출력의 구간 형식이 다릅니다.',
     })
 
-    await runCli(['run', LINK, '-w', 'small'], failingWith('transcribe', error))
+    await transcriptOnly(['run', LINK, '-w', 'small'], failingWith('transcribe', error))
 
     const [entry] = await errorEntries()
     expect(entry.handled.detail).toBe('출력의 구간 형식이 다릅니다.')
   })
 
   it('--help는 사용법을 보여주고 성공한다', async () => {
-    expect(await runCli(['--help'], environment())).toBe(0)
+    expect(await transcriptOnly(['--help'], environment())).toBe(0)
     expect(output()).toContain('yt2script run')
+  })
+})
+
+const ANSWER = JSON.stringify({
+  oneLine: '한 줄',
+  keyPoints: ['핵심'],
+  details: [{ start: '00:00:00', content: '세부' }],
+  terms: [{ term: '용어', description: '설명' }],
+  watchPoints: [
+    { audience: '대상', reason: '이유', scenes: [{ start: '00:00:00', description: '장면' }] },
+  ],
+  aiTech: [],
+  generalTech: [],
+})
+
+describe('yt2script run 요약', () => {
+  const summarizing = (
+    dependencies: Partial<CliEnvironment['dependencies']> = {},
+    overrides: Partial<CliEnvironment> = {},
+  ): CliEnvironment => {
+    const base = environment(overrides)
+    return {
+      ...base,
+      dependencies: {
+        ...base.dependencies,
+        transcribe: async () => ({ language: 'ko', segments: [{ start: 0, end: 1, text: '말' }] }),
+        generate: async () => ANSWER,
+        ...dependencies,
+      },
+    }
+  }
+  const run = ['run', LINK, '-w', 'small']
+  const recent = async () => JSON.parse(await readFile(join(root, 'config.json'), 'utf8'))
+
+  it('--summary-model로 요약하고 그 모델을 기억한다', async () => {
+    const code = await runCli([...run, '--summary-model', 'gemma4:12b'], summarizing())
+
+    expect(code).toBe(0)
+    expect(await readdir(folder('output'))).toContain('summary-small-gemma4_12b.txt')
+    expect(await recent()).toEqual({ recentSummaryModel: 'gemma4:12b' })
+  })
+
+  it('모델을 생략하면 최근 모델과 .env의 설정을 쓴다', async () => {
+    await writeFile(join(root, 'config.json'), '{"recentSummaryModel":"qwen3:8b"}')
+    await writeFile(join(root, '.env'), 'YT2SCRIPT_SUMMARY_CONTEXT_LENGTH=8192\n')
+    let received: { model: string; contextLength: number } | undefined
+
+    const code = await runCli(
+      run,
+      summarizing({
+        generate: async (given) => {
+          received = given
+          return ANSWER
+        },
+      }),
+    )
+
+    expect(code).toBe(0)
+    expect(received).toMatchObject({ model: 'qwen3:8b', contextLength: 8192 })
+    expect(output()).toContain('요약 모델: qwen3:8b (최근 사용)')
+  })
+
+  it.each([false, true])(
+    '지정한 모델도 최근 모델도 없으면 묻기 전에 안내하고 끝낸다 (터미널 %s)',
+    async (interactive) => {
+      const code = await runCli(['run'], summarizing({}, { interactive }))
+
+      expect(code).toBe(1)
+      expect(output()).toContain('--summary-model <이름>')
+      expect(output()).toContain('설치된 모델: gemma4:12b, qwen3:8b')
+      expect(output()).toContain('--no-summary')
+    },
+  )
+
+  it('--summary-model과 --no-summary는 함께 쓸 수 없다', async () => {
+    const code = await runCli([...run, '--summary-model', 'x', '--no-summary'], summarizing())
+
+    expect(code).toBe(1)
+    expect(output()).toContain('함께 쓸 수 없습니다')
+  })
+
+  it('요약 모델을 쓸 수 없으면 내려받기 전에 실패하고 기억하지 않는다', async () => {
+    const code = await runCli(
+      [...run, '--summary-model', 'none:1b'],
+      summarizing({
+        checkSummaryModel: async () => {
+          throw new ProcessingError('tool-missing', 'Ollama에 요약 모델이 없습니다: none:1b')
+        },
+      }),
+    )
+
+    expect(code).toBe(1)
+    expect(output()).toContain('요약 모델이 없습니다')
+    expect(output()).toContain('--no-summary')
+    await expect(readdir(join(root, 'output'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(recent()).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('요약만 실패하면 종료 코드 2이고 대본 위치와 원인을 남긴다', async () => {
+    const code = await runCli(
+      [...run, '--summary-model', 'gemma4:12b'],
+      summarizing({ generate: async () => '형식 아님' }),
+    )
+
+    expect(code).toBe(2)
+    expect(output()).toContain('대본은 저장했지만 요약에 실패했습니다')
+    expect(output()).toContain('result-small-gemma4_12b.json')
+    expect(await log('app.log')).toContain('run-partial')
+    const entry = JSON.parse((await log('error.log')).trim())
+    expect(entry).toMatchObject({
+      event: 'summary-failed',
+      handled: { kind: 'summary-failed', stage: 'summarize' },
+    })
+    expect(entry.handled.detail).toContain('마지막 답: 형식 아님')
+  })
+
+  it('.env 값이 잘못되면 시작하지 않는다', async () => {
+    const code = await runCli(
+      [...run, '--summary-model', 'gemma4:12b'],
+      summarizing({}, { environmentVariables: { YT2SCRIPT_SUMMARY_RETRIES: '9' } }),
+    )
+
+    expect(code).toBe(1)
+    expect(output()).toContain('YT2SCRIPT_SUMMARY_RETRIES은 0~5')
+    await expect(readdir(join(root, 'output'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('--no-summary면 요약 관련 설정과 Ollama를 보지 않는다', async () => {
+    const fail = async (): Promise<never> => {
+      throw new Error('부르면 안 됩니다')
+    }
+
+    const code = await runCli(
+      [...run, '--no-summary'],
+      summarizing(
+        { checkSummaryModel: fail, generate: fail },
+        { listSummaryModels: fail, environmentVariables: { YT2SCRIPT_SUMMARY_RETRIES: '9' } },
+      ),
+    )
+
+    expect(code).toBe(0)
+  })
+
+  it('바로 실행 명령에 요약 모델을 담는다', async () => {
+    await runCli(
+      ['run', LINK, '--summary-model', 'gemma4:12b'],
+      summarizing(
+        {},
+        {
+          interactive: true,
+          ask: async (question) => (question.startsWith('번호') ? 'small' : ''),
+        },
+      ),
+    )
+
+    expect(output()).toContain('--whisper-model small --summary-model gemma4:12b')
   })
 })
