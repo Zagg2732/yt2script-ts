@@ -1,5 +1,5 @@
+import type { CheckSummaryModel, GenerateAnswer } from './core/types.js'
 import { type ExternalFailure, ProcessingError } from './errors.js'
-import type { CheckSummaryModel, GenerateAnswer } from './process-video.js'
 
 export const OLLAMA_URL = 'http://localhost:11434'
 

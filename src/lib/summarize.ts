@@ -1,5 +1,5 @@
+import type { GenerateAnswer, TranscriptSegment } from './core/types.js'
 import { ProcessingError } from './errors.js'
-import type { GenerateAnswer, TranscriptSegment } from './process-video.js'
 import { parseSummary, SUMMARY_JSON_SCHEMA, type Summary } from './summary.js'
 import { summaryPrompt } from './summary-prompt.js'
 

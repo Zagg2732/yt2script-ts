@@ -1,6 +1,7 @@
 // 저장된 대본으로 요약만 다시 한다. 기존 파일은 바꾸지 않고 새 이름으로 저장한다.
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { OnProgress, Step } from './core/types.js'
 import { ProcessingError } from './errors.js'
 import { findWhisperModel, type WhisperModelName } from './models.js'
 import { fileNamePart } from './output-names.js'
@@ -8,14 +9,11 @@ import {
   createSummary,
   type Dependencies,
   inStage,
-  type OnProgress,
-  type Step,
   type SuccessResult,
   type SummaryOptions,
-  toJson,
-  writeAtomically,
 } from './process-video.js'
 import { readSavedVideo } from './saved-video.js'
+import { toJson, writeAtomically } from './storage/write-file.js'
 import { summaryText } from './summary-text.js'
 
 export type SummarizeSavedDependencies = Pick<

@@ -1,12 +1,12 @@
 import { resolve } from 'node:path'
-import { ProcessingError, type ProcessingErrorOptions, type UnavailableReason } from './errors.js'
 import type {
   DownloadAudio,
   FetchVideoInfo,
   LiveStatus,
   StageProgress,
   VideoInfo,
-} from './process-video.js'
+} from './core/types.js'
+import { ProcessingError, type ProcessingErrorOptions, type UnavailableReason } from './errors.js'
 import { type RunCommand, runCommand, toExternalFailure } from './run-command.js'
 import { videoUrl } from './video-link.js'
 

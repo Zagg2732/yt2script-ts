@@ -1,5 +1,5 @@
+import type { TranscriptSegment } from './core/types.js'
 import { toClock } from './output-names.js'
-import type { TranscriptSegment } from './process-video.js'
 import { SUMMARY_JSON_SCHEMA } from './summary.js'
 
 /** 어떤 LLM을 쓰든 같은 지시문을 쓴다. */

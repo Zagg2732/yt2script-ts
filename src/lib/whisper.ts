@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { access, mkdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { CheckModel, Transcribe, Transcript } from './core/types.js'
 import { type ExternalFailure, ProcessingError } from './errors.js'
 import type { WhisperModelName } from './models.js'
-import type { CheckModel, Transcribe, Transcript } from './process-video.js'
 import { type RunCommand, runCommand, toExternalFailure } from './run-command.js'
 
 const MODEL_BASE_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main'
