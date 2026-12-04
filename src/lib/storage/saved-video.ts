@@ -2,9 +2,9 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
-import type { TranscriptDocument } from './core/types.js'
-import { ProcessingError } from './errors.js'
-import { findWhisperModel, WHISPER_MODELS, type WhisperModelName } from './models.js'
+import { ProcessingError } from '../core/errors.js'
+import { findWhisperModel, WHISPER_MODELS, type WhisperModelName } from '../core/models.js'
+import type { TranscriptDocument } from '../core/types.js'
 
 export interface SavedVideo {
   folder: string

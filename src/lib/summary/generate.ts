@@ -1,7 +1,7 @@
-import type { GenerateAnswer, TranscriptSegment } from './core/types.js'
-import { ProcessingError } from './errors.js'
-import { parseSummary, SUMMARY_JSON_SCHEMA, type Summary } from './summary.js'
-import { summaryPrompt } from './summary-prompt.js'
+import { ProcessingError } from '../core/errors.js'
+import type { GenerateAnswer, TranscriptSegment } from '../core/types.js'
+import { summaryPrompt } from './prompt.js'
+import { parseSummary, SUMMARY_JSON_SCHEMA, type Summary } from './schema.js'
 
 const MAX_REPORTED_PROBLEMS = 20
 const MAX_LOGGED_ANSWER = 2000

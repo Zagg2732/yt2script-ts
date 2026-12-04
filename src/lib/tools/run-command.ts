@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
-import type { ExternalFailure } from './errors.js'
+import type { ExternalFailure } from '../core/errors.js'
 
 export type RunCommand = (
   command: string,

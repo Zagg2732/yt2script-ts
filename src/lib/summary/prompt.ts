@@ -1,6 +1,6 @@
-import type { TranscriptSegment } from './core/types.js'
-import { toClock } from './output-names.js'
-import { SUMMARY_JSON_SCHEMA } from './summary.js'
+import { toClock } from '../core/time.js'
+import type { TranscriptSegment } from '../core/types.js'
+import { SUMMARY_JSON_SCHEMA } from './schema.js'
 
 /** 어떤 LLM을 쓰든 같은 지시문을 쓴다. */
 export function summaryPrompt(title: string, segments: TranscriptSegment[]): string {

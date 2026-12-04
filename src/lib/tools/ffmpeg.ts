@@ -1,5 +1,5 @@
-import type { ConvertToWav } from './core/types.js'
-import { ProcessingError } from './errors.js'
+import { ProcessingError } from '../core/errors.js'
+import type { ConvertToWav } from '../core/types.js'
 import { type RunCommand, runCommand, toExternalFailure } from './run-command.js'
 
 export function createFfmpegWavConverter(run: RunCommand = runCommand): ConvertToWav {

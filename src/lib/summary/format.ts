@@ -1,5 +1,5 @@
-import { toClock } from './output-names.js'
-import type { Summary } from './summary.js'
+import { toClock } from '../core/time.js'
+import type { Summary } from './schema.js'
 
 /** 사람이 읽는 요약 txt */
 export function summaryText(summary: Summary): string {

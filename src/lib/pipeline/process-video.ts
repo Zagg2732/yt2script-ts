@@ -1,5 +1,9 @@
 import { mkdir, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { type FailureKind, ProcessingError, type Stage } from '../core/errors.js'
+import { parseLanguage } from '../core/language.js'
+import { findWhisperModel, type WhisperModelName } from '../core/models.js'
+import { localIsoString, toClock } from '../core/time.js'
 import type {
   CheckModel,
   CheckSummaryModel,
@@ -14,22 +18,13 @@ import type {
   Transcript,
   TranscriptDocument,
   TranscriptSegment,
-} from './core/types.js'
-import { type FailureKind, ProcessingError, type Stage } from './errors.js'
-import { parseLanguage } from './language.js'
-import { findWhisperModel, type WhisperModelName } from './models.js'
-import {
-  dateFolderName,
-  fileNamePart,
-  folderName,
-  localIsoString,
-  toClock,
-} from './output-names.js'
-import { toJson, writeAtomically } from './storage/write-file.js'
-import { type RejectedProgress, summarize } from './summarize.js'
-import type { Summary } from './summary.js'
-import { summaryText } from './summary-text.js'
-import { parseVideoLink, type VideoId, videoUrl } from './video-link.js'
+} from '../core/types.js'
+import { parseVideoLink, type VideoId, videoUrl } from '../core/video-link.js'
+import { dateFolderName, fileNamePart, folderName } from '../storage/output-names.js'
+import { toJson, writeAtomically } from '../storage/write-file.js'
+import { summaryText } from '../summary/format.js'
+import { type RejectedProgress, summarize } from '../summary/generate.js'
+import type { Summary } from '../summary/schema.js'
 
 export interface Dependencies {
   checkModel: CheckModel

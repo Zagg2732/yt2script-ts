@@ -1,7 +1,7 @@
 // 파이프라인과 외부 도구 어댑터가 함께 쓰는 도메인 타입과 포트(함수 타입).
-import type { Stage } from '../errors.js'
-import type { WhisperModelName } from '../models.js'
-import type { VideoId } from '../video-link.js'
+import type { Stage } from './errors.js'
+import type { WhisperModelName } from './models.js'
+import type { VideoId } from './video-link.js'
 
 export type LiveStatus = 'not_live' | 'was_live' | 'is_live' | 'is_upcoming' | 'post_live'
 

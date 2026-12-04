@@ -1,14 +1,18 @@
 import { resolve } from 'node:path'
+import {
+  ProcessingError,
+  type ProcessingErrorOptions,
+  type UnavailableReason,
+} from '../core/errors.js'
 import type {
   DownloadAudio,
   FetchVideoInfo,
   LiveStatus,
   StageProgress,
   VideoInfo,
-} from './core/types.js'
-import { ProcessingError, type ProcessingErrorOptions, type UnavailableReason } from './errors.js'
+} from '../core/types.js'
+import { videoUrl } from '../core/video-link.js'
 import { type RunCommand, runCommand, toExternalFailure } from './run-command.js'
-import { videoUrl } from './video-link.js'
 
 const LIVE_STATUSES: readonly LiveStatus[] = [
   'not_live',
