@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseSummary, SUMMARY_JSON_SCHEMA } from '../src/lib/index.js'
+import { parseSummary, SUMMARY_JSON_SCHEMA } from '../../../src/lib/index.js'
 
 function answer(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({

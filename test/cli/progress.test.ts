@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { progressPrinter } from '../src/cli/progress.js'
+import { progressPrinter } from '../../src/cli/progress.js'
 
 beforeEach(() => {
   vi.useFakeTimers()

@@ -5,7 +5,7 @@ import {
   createOllamaModelCheck,
   listOllamaModels,
   summaryPrompt,
-} from '../src/lib/index.js'
+} from '../../../src/lib/index.js'
 
 const request = {
   model: 'gemma4:12b',
@@ -30,7 +30,10 @@ const refused: typeof fetch = async () => {
 
 describe('Ollama 요청', () => {
   it('실제 스트림 응답의 조각을 이어 답을 만든다', async () => {
-    const stream = await readFile(new URL('./fixtures/ollama-chat.ndjson', import.meta.url), 'utf8')
+    const stream = await readFile(
+      new URL('../../fixtures/ollama-chat.ndjson', import.meta.url),
+      'utf8',
+    )
 
     const answer = await responding(stream).generate(request)
 

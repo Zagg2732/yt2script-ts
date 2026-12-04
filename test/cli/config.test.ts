@@ -7,7 +7,7 @@ import {
   loadSummarySettings,
   readRecentSummaryModel,
   saveRecentSummaryModel,
-} from '../src/cli/config.js'
+} from '../../src/cli/config.js'
 
 let dir: string
 let envPath: string
@@ -50,7 +50,7 @@ describe('요약 설정 (.env)', () => {
   })
 
   it('저장소의 .env.example은 기본값과 같다', async () => {
-    const example = fileURLToPath(new URL('../.env.example', import.meta.url))
+    const example = fileURLToPath(new URL('../../.env.example', import.meta.url))
 
     expect(await loadSummarySettings(example, {})).toEqual(DEFAULTS)
   })

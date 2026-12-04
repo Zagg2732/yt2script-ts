@@ -7,7 +7,7 @@ import {
   listSavedVideos,
   processVideo,
   readSavedVideo,
-} from '../src/lib/index.js'
+} from '../../../src/lib/index.js'
 
 let folder: string
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createFfmpegWavConverter } from '../src/lib/index.js'
+import { createFfmpegWavConverter } from '../../../src/lib/index.js'
 
 function failingWith(properties: { code?: string | number; stderr?: string }) {
   return createFfmpegWavConverter(async () => {

@@ -7,9 +7,9 @@ import {
   createWhisperModelCheck,
   createWhisperTranscriber,
   type RunCommand,
-} from '../src/lib/index.js'
+} from '../../../src/lib/index.js'
 
-const SAMPLE = fileURLToPath(new URL('./fixtures/whisper-output.json', import.meta.url))
+const SAMPLE = fileURLToPath(new URL('../../fixtures/whisper-output.json', import.meta.url))
 const WAV = join('영상 폴더 💀', 'transcription.wav')
 
 let modelsDir: string

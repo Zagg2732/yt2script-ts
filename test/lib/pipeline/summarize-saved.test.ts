@@ -8,7 +8,7 @@ import {
   type SummarizeSavedDependencies,
   type SummarizeSavedRequest,
   summarizeSaved,
-} from '../src/lib/index.js'
+} from '../../../src/lib/index.js'
 
 let folder: string
 

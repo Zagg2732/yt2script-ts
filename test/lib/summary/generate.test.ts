@@ -4,7 +4,7 @@ import {
   ProcessingError,
   type SummarizeRequest,
   summarize,
-} from '../src/lib/index.js'
+} from '../../../src/lib/index.js'
 
 const valid = JSON.stringify({
   oneLine: '한 줄',

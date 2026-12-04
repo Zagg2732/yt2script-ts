@@ -7,10 +7,11 @@ import {
   createYtDlpVideoInfoFetcher,
   parseVideoLink,
   processVideo,
-} from '../src/lib/index.js'
+} from '../../../src/lib/index.js'
 
 const id = parseVideoLink('https://youtu.be/Mfr8_YSO4U4')
-const fixture = (name: string) => readFile(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
+const fixture = (name: string) =>
+  readFile(new URL(`../../fixtures/${name}`, import.meta.url), 'utf8')
 
 function failingWith(properties: { code?: string | number; stderr?: string }) {
   return createYtDlpVideoInfoFetcher(async () => {

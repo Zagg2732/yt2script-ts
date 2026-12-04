@@ -8,7 +8,7 @@ import {
   type ProcessRequest,
   processVideo,
   type VideoInfo,
-} from '../src/lib/index.js'
+} from '../../../src/lib/index.js'
 
 let outputDir: string
 
