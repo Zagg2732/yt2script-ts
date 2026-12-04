@@ -1,6 +1,6 @@
 {
   "name": "yt2script",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "YouTube 영상 링크를 대본과 요약으로 만드는 CLI",
   "license": "MIT",
   "author": "zagg2732",

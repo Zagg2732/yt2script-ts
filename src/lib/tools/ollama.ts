@@ -35,7 +35,7 @@ export function createOllamaModelCheck(options: OllamaOptions = {}): CheckSummar
 export function createOllamaGenerator(options: OllamaOptions = {}): GenerateAnswer {
   return async ({ model, prompt, schema, contextLength, onToken }) => {
     const args = [`model=${model}`, `num_ctx=${contextLength}`]
-    const response = await request(options, '/api/chat', args, {
+    const body = {
       model,
       messages: [{ role: 'user', content: prompt }],
       format: schema,
@@ -45,7 +45,8 @@ export function createOllamaGenerator(options: OllamaOptions = {}): GenerateAnsw
       // 입력이 context를 넘으면 잘라서 처리하지 말고 거절하게 한다.
       truncate: false,
       options: { num_ctx: contextLength, temperature: 0.2 },
-    })
+    }
+    const response = await request(options, '/api/chat', args, body, contextLength)
     return readAnswer(response, args, onToken)
   }
 }
@@ -55,6 +56,7 @@ async function request(
   path: string,
   args: string[],
   body?: object,
+  contextLength?: number,
 ): Promise<Response> {
   let response: Response
   try {
@@ -70,12 +72,17 @@ async function request(
     )
   }
   if (!response.ok) {
-    throw httpError(response.status, await response.text(), args)
+    throw httpError(response.status, await response.text(), args, contextLength)
   }
   return response
 }
 
-function httpError(status: number, text: string, args: string[]): ProcessingError {
+function httpError(
+  status: number,
+  text: string,
+  args: string[],
+  contextLength: number | undefined,
+): ProcessingError {
   const options = { cause: text, external: external(args, status, text) }
   if (status === 404) {
     return new ProcessingError('tool-missing', 'Ollama에 해당 요약 모델이 없습니다.', options)
@@ -83,7 +90,8 @@ function httpError(status: number, text: string, args: string[]): ProcessingErro
   if (CONTEXT_EXCEEDED.test(text)) {
     return new ProcessingError(
       'summary-failed',
-      '대본이 길어 context에 들어가지 않습니다. context 길이를 늘려 주세요.',
+      `대본이 context 설정값보다 큽니다.
+* 현재 설정값: ${contextLength}`,
       options,
     )
   }
