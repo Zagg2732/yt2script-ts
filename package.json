@@ -9,6 +9,9 @@
   "engines": {
     "node": ">=26"
   },
+  "files": [
+    "dist"
+  ],
   "bin": {
     "yt2script": "dist/cli/bin.js"
   },
@@ -19,7 +22,8 @@
     "build": "tsc -p tsconfig.build.json",
     "lint": "biome check",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepare": "npm run build"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
