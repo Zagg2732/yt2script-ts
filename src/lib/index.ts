@@ -76,7 +76,9 @@ export {
   createOllamaGenerator,
   createOllamaModelCheck,
   listOllamaModels,
+  OLLAMA_KEEP_ALIVE,
   OLLAMA_URL,
+  type OllamaGeneratorOptions,
   type OllamaOptions,
 } from './tools/ollama.js'
 export type { RunCommand } from './tools/run-command.js'

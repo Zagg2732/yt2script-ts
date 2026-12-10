@@ -4,6 +4,7 @@ import {
   createOllamaGenerator,
   createOllamaModelCheck,
   listOllamaModels,
+  type OllamaGeneratorOptions,
   summaryPrompt,
 } from '../../../src/lib/index.js'
 
@@ -15,14 +16,16 @@ const request = {
 }
 
 /** Ollama 대신 정해진 응답을 돌려주고, 받은 요청을 기록한다. */
-function responding(body: string, status = 200) {
+function responding(body: string, status = 200, options: OllamaGeneratorOptions = {}) {
   const sent: { url: string; body: unknown }[] = []
   const send: typeof fetch = async (url, init) => {
     sent.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : undefined })
     return new Response(body, { status })
   }
-  return { sent, generate: createOllamaGenerator({ fetch: send }), fetch: send }
+  return { sent, generate: createOllamaGenerator({ ...options, fetch: send }), fetch: send }
 }
+
+const DONE = '{"message":{"content":"{}"},"done":true,"done_reason":"stop"}'
 
 const refused: typeof fetch = async () => {
   throw new TypeError('fetch failed')
@@ -90,6 +93,22 @@ describe('Ollama 요청', () => {
         }),
       },
     ])
+  })
+
+  it('요약이 끝나도 모델을 2분 동안만 메모리에 남긴다', async () => {
+    const { sent, generate } = responding(DONE)
+
+    await generate(request)
+
+    expect(sent[0]?.body).toMatchObject({ keep_alive: '2m' })
+  })
+
+  it('모델을 남겨 둘 시간을 바꿀 수 있다', async () => {
+    const { sent, generate } = responding(DONE, 200, { keepAlive: 0 })
+
+    await generate(request)
+
+    expect(sent[0]?.body).toMatchObject({ keep_alive: 0 })
   })
 
   it.each([

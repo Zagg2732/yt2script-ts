@@ -5,9 +5,20 @@ export const OLLAMA_URL = 'http://localhost:11434'
 
 const CONTEXT_EXCEEDED = /exceeds the available context size|longer than the context length/i
 
+/** 요약이 끝난 뒤 모델을 메모리에 남겨 두는 시간. 그사이 다음 요약이 오면 다시 올리지 않는다. */
+export const OLLAMA_KEEP_ALIVE = '2m'
+
 export interface OllamaOptions {
   baseUrl?: string
   fetch?: typeof fetch
+}
+
+export interface OllamaGeneratorOptions extends OllamaOptions {
+  /**
+   * 마지막 요청 뒤 모델을 메모리에 남겨 두는 시간. Ollama의 keep_alive 값이다.
+   * '30s', '10m' 같은 기간이나 초 단위 숫자. 0이면 바로 내리고, 음수면 계속 남긴다.
+   */
+  keepAlive?: string | number
 }
 
 export async function listOllamaModels(options: OllamaOptions = {}): Promise<string[]> {
@@ -32,7 +43,7 @@ export function createOllamaModelCheck(options: OllamaOptions = {}): CheckSummar
   }
 }
 
-export function createOllamaGenerator(options: OllamaOptions = {}): GenerateAnswer {
+export function createOllamaGenerator(options: OllamaGeneratorOptions = {}): GenerateAnswer {
   return async ({ model, prompt, schema, contextLength, onToken }) => {
     const args = [`model=${model}`, `num_ctx=${contextLength}`]
     const body = {
@@ -45,6 +56,7 @@ export function createOllamaGenerator(options: OllamaOptions = {}): GenerateAnsw
       // 입력이 context를 넘으면 잘라서 처리하지 말고 거절하게 한다.
       truncate: false,
       options: { num_ctx: contextLength, temperature: 0.2 },
+      keep_alive: options.keepAlive ?? OLLAMA_KEEP_ALIVE,
     }
     const response = await request(options, '/api/chat', args, body, contextLength)
     return readAnswer(response, args, onToken)
