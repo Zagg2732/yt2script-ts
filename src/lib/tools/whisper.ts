@@ -60,6 +60,10 @@ export function createWhisperTranscriber(
       '-',
       '-l',
       language ?? 'auto',
+      // 앞 구간의 문장을 다음 구간의 힌트로 넘기면, 한 번 잘못 들은 문장이 끝까지 반복될 수 있다.
+      // 실제 영상(bxr03D8lyNc)에서 4분부터 끝까지 같은 문장이 512번 나왔고, 이 옵션으로 사라졌다.
+      '--max-context',
+      '0',
       '--print-progress',
       '-oj',
       '-of',

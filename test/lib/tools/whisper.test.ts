@@ -84,6 +84,19 @@ describe('whisper.cpp 전사', () => {
     expect(args.join(' ')).toContain('-l en')
   })
 
+  it('앞 구간의 문장을 다음 구간에 넘기지 않아 같은 문장이 끝없이 반복되지 않게 한다', async () => {
+    let args: string[] = []
+    const run = producing((path) => copyFile(SAMPLE, path))
+    const transcribe = createWhisperTranscriber(modelsDir, async (command, given, options) => {
+      args = given
+      return run(command, given, options)
+    })
+
+    await transcribe(WAV, 'large-v3')
+
+    expect(args.join(' ')).toContain('--max-context 0')
+  })
+
   // 진행 줄의 형식은 실제 whisper-cli --print-progress의 출력이다.
   const PROGRESS = [
     'whisper_print_progress_callback: progress =  10%',
